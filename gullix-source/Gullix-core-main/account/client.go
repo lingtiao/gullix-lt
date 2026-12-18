@@ -262,3 +262,23 @@ func (c *Client) validationProof(ctx context.Context, dir string) (map[string]st
 	}
 	return map[string]string{"token": cred.Token, "publicKey": pub, "name": name, "challengeId": ch.ID, "signature": signature}, nil
 }
+
+// DeviceRequest sends an authenticated request to a device-level endpoint
+// (friends, share codes, trust requests). input may be nil.
+func (c *Client) DeviceRequest(ctx context.Context, dir, path string, input map[string]any, output any) error {
+	if !strings.HasPrefix(path, "/api/") {
+		return errors.New("无效的接口路径")
+	}
+	proof, err := c.validationProof(ctx, dir)
+	if err != nil {
+		return err
+	}
+	body := make(map[string]any, len(input)+len(proof))
+	for key, value := range input {
+		body[key] = value
+	}
+	for key, value := range proof {
+		body[key] = value
+	}
+	return c.post(ctx, path, body, output)
+}
