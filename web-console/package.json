@@ -1,0 +1,14 @@
+{
+  "name": "gullix-web-console",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local web console for managing personal Gullix devices via the core gRPC API",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "^1.12.0",
+    "@grpc/proto-loader": "^0.7.13"
+  }
+}

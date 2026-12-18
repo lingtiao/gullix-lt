@@ -1,0 +1,322 @@
+syntax = "proto3";
+package JettyNat;
+
+option go_package = "core/core_grpc;core_grpc";
+
+message InfoDTO {
+  string Name = 1;
+  string Status = 2;
+  string MasterName = 3;
+  string Addr = 4;
+  string TunAddr = 5;
+  string ConnectTime = 6;
+  string ActiveTime = 7;
+  int32 ForwardNum = 8;
+  string PublicKey = 9;
+  string Delay = 10;
+  string RelayPublicKey = 11;
+}
+
+message ForwardDTO {
+  string Name = 1;
+  string Notice = 2;
+  bool Master = 3;
+  string TargetName = 4;
+  string LAddr = 5;
+  string RAddr = 6;
+  string Proto = 7;
+  string TargetPublicKey = 8;
+}
+
+message AppConfigDTO {
+  string PublicKey = 1;
+  string PassKey = 2;
+  string DaemonAddr = 3;
+  string ListenPort = 4;
+  string Name = 5;
+  bool ForwardOn = 6;
+  string ForwardPath = 7;
+  bool TunOn = 8;
+  bool AutoForward = 9;
+  string IPPool = 10;
+  string Gateway = 11;
+  bool CopyNetWork = 12;
+  bool FirstTime = 13;
+  bool WhiteListMode = 14;
+  map<string, string> Whitelist = 15;
+}
+
+message ForwardServerDTO {
+  string Name = 1;
+  string LAddr = 2;
+  string Proto = 3;
+  string Notice = 4;
+}
+
+message BaseResponse {
+  bool Success = 1;
+  string Message = 2;
+}
+
+message CoreMsg {
+  int32 Level = 1;
+  string Message = 2;
+}
+
+message NullRequest {}
+
+message GetAllConnectionsRequest {
+  bool include_discovery_presence = 1;
+}
+
+message DiscoveryRegistration {
+  string public_key = 1;
+  repeated string endpoints = 2;
+}
+
+message DiscoverySite {
+  string public_key = 1;
+  bool healthy = 2;
+  repeated DiscoveryRegistration registrations = 3;
+  bool truncated = 4;
+}
+
+message GetAllConnectionsResponse {
+  repeated InfoDTO list = 1;
+  int32 total = 2;
+  repeated DiscoverySite discovery_sites = 3;
+}
+
+message GetOnForwardServersRequest {}
+
+message GetOnForwardServersResponse {
+  repeated ForwardDTO list = 1;
+  int32 total = 2;
+}
+
+message GetCoreConfigRequest {}
+
+message GetCoreConfigResponse {
+  bool Success = 1;
+  AppConfigDTO data = 2;
+}
+
+message UpdateConfigRequest {
+  AppConfigDTO data = 1;
+}
+
+message GetInfoByNameRequest {
+  string Name = 1;
+}
+
+message GetInfoByNameResponse {
+  bool Success = 1;
+  InfoDTO data = 2;
+}
+
+message GetInfoConnectionsResponse {
+  bool Success = 1;
+  repeated string list =2;
+}
+
+message GetInfoForwardsResponse {
+  bool Success = 1;
+  repeated ForwardServerDTO list = 2;
+}
+
+message GetInfoOnForwardsResponse{
+  bool Success = 1;
+  repeated ForwardDTO list = 2;
+}
+
+message SetNewForwardRequest {
+  string IP = 1;
+  string Proto = 2;
+  repeated string Ports = 3;
+  string Notice = 4;
+}
+
+message StopOnForwardServerRequest {
+  string InfoName = 1;
+  string ForwardName = 2;
+}
+
+message DeleteForwardServerRequest {
+  repeated string ForwardName = 1;
+}
+
+message DirectConnectRequest {
+  string Addr = 1;
+}
+
+message JettyConnectRequest {
+  string From = 1;
+  string Target = 2;
+}
+
+message SubscribeConnectRequest {}
+
+message InfoConnected {
+  bool IsConnect = 2;
+  InfoDTO info = 1;
+}
+
+message NewForwardMsg {
+  bool IsStart = 1;
+  ForwardDTO forward = 2;
+}
+
+message CurrentSpeedMsg {
+  fixed64 up = 1;
+  fixed64 down = 2;
+}
+
+message GetViewInfoResponse {
+  int32 ConnectionNum = 1;
+  int32 OnForwardNum = 2;
+  string Network = 3;
+  NetworkDiagnosticDTO NetworkDiagnostic = 4;
+  bool SupportsPinnedAddressFallback = 5;
+}
+
+// GetVersionResponse describes the running core binary.
+message GetVersionResponse {
+  string Version = 1;
+  string Commit = 2;
+  string Date = 3;
+  string Go = 4;
+  string Platform = 5;
+  bool Dirty = 6;
+}
+
+message ToPubKeyConnectRequest {
+  string PubKey = 1;
+}
+
+message OpenForwardRequest { string TargetName = 1; string ForwardName = 2; string ListenAddr = 3; }
+message TrustPeerRequest { string PublicKey = 1; string Label = 2; bool Remove = 3; }
+message PeerPermissionGrant {
+  string Capability = 1;
+  string Network = 2;
+  string Protocol = 3;
+  uint32 PortStart = 4;
+  uint32 PortEnd = 5;
+}
+message GetPeerPermissionsRequest { string PublicKey = 1; }
+message GetPeerPermissionsResponse { repeated PeerPermissionGrant Grants = 1; }
+message SetPeerPermissionRequest {
+  string PublicKey = 1;
+  string Capability = 2;
+  string Network = 3;
+  string Protocol = 4;
+  uint32 PortStart = 5;
+  uint32 PortEnd = 6;
+  bool Remove = 7;
+}
+message NetworkDiagnosticDTO {
+  string State = 1;
+  bool Reachable = 2;
+  string MappedAddr = 3;
+  string Mapping = 4;
+  string Filtering = 5;
+  string Server = 6;
+  string CheckedAt = 7;
+  string Detail = 8;
+  string Scope = 9;
+}
+
+message ConnectRequest { string Target = 1; string DiscoveryPublicKey = 2; string ExpectedPeerKey = 3; }
+message DiscoveryPreferences { bool PreferIPv6 = 1; }
+message LocalTopology {
+  map<string, TopologyLinks> Nodes = 1;
+  bool Partial = 2;
+}
+message TopologyLinks {
+  NetworkDiagnosticDTO diagnostic = 3;
+  repeated string Peers = 1;
+  map<string, string> Relay = 2;
+}
+
+// Authenticated peers not yet present in the local allowlist require user approval.
+message ConnEvent {
+  string corr_id = 1;
+  string conn_id = 2;
+  string remote_addr = 3;
+  map<string, string> meta = 4;
+  int64 expires_at_unix_ms = 5;
+  bool closed = 6;
+}
+message Decision {
+  string corr_id = 1;
+  bool allow = 2;
+  bool write = 3;
+  string reason = 4;
+}
+
+message SetPeerBlockRequest {
+  string public_key = 1;
+  string label = 2;
+  bool remove = 3;
+  bool temporary = 4; // Five minutes, from the time of the decision.
+}
+message PeerBlacklist { map<string, string> peers = 1; }
+message PeerTrafficRequest { string public_key = 1; }
+message PeerTraffic {
+  uint64 bytes_sent = 1;
+  uint64 bytes_received = 2;
+  double loss_rate = 3;
+}
+
+message ForwardBlockedAddresses { repeated string Addresses = 1; }
+
+service CoreEngine {
+  rpc GetPeerBlacklist(NullRequest) returns (PeerBlacklist);
+  rpc SetPeerBlock(SetPeerBlockRequest) returns (BaseResponse);
+  rpc GetPeerTraffic(PeerTrafficRequest) returns (PeerTraffic);
+  rpc Connect(ConnectRequest) returns (BaseResponse);
+  rpc GetDiscoveryPreferences(NullRequest) returns (DiscoveryPreferences);
+  rpc SetDiscoveryPreferences(DiscoveryPreferences) returns (BaseResponse);
+  rpc GetLocalTopology(NullRequest) returns (LocalTopology);
+  rpc GetMyForwardServers (NullRequest) returns (GetInfoForwardsResponse);
+  rpc OpenForward (OpenForwardRequest) returns (BaseResponse);
+  rpc TrustPeer (TrustPeerRequest) returns (BaseResponse);
+  rpc GetPeerPermissions (GetPeerPermissionsRequest) returns (GetPeerPermissionsResponse);
+  rpc SetPeerPermission (SetPeerPermissionRequest) returns (BaseResponse);
+  // 状态查询类
+  rpc GetViewInfo (NullRequest) returns (GetViewInfoResponse);
+  rpc GetAllConnections (GetAllConnectionsRequest) returns (GetAllConnectionsResponse);
+  rpc GetOnForwardServers (GetOnForwardServersRequest) returns (GetOnForwardServersResponse);
+  rpc GetCoreConfig (GetCoreConfigRequest) returns (GetCoreConfigResponse);
+  rpc GetInfoByName (GetInfoByNameRequest) returns (GetInfoByNameResponse);
+  rpc GetInfoConnections (GetInfoByNameRequest) returns (GetInfoConnectionsResponse);
+  rpc GetInfoForwards (GetInfoByNameRequest) returns (GetInfoForwardsResponse);
+  rpc GetInfoOnForwards (GetInfoByNameRequest) returns (GetInfoOnForwardsResponse);
+
+  // 配置更新类
+  rpc SetNewForward (SetNewForwardRequest) returns (BaseResponse);
+  rpc StopOnForwardServer (StopOnForwardServerRequest) returns (BaseResponse);
+  rpc UpdateConfig (UpdateConfigRequest) returns (BaseResponse);
+  rpc DeleteForward (DeleteForwardServerRequest) returns (BaseResponse);
+
+  // 控制类
+  rpc DirectConnect (DirectConnectRequest) returns (BaseResponse);
+  rpc JettyConnect(JettyConnectRequest) returns (BaseResponse);
+  rpc DisconnectInfoByName(GetInfoByNameRequest) returns (BaseResponse);
+  rpc RemoveInfoByName(GetInfoByNameRequest) returns (BaseResponse);
+  rpc ReconnectInfoByName(GetInfoByNameRequest) returns (BaseResponse);
+  rpc RestartEngine (GetAllConnectionsRequest) returns (BaseResponse);
+  rpc CloseCore (GetAllConnectionsRequest) returns (BaseResponse);
+  rpc StartTunMode (GetInfoByNameRequest) returns (BaseResponse);
+  rpc ToPubKeyConnect(ToPubKeyConnectRequest) returns (BaseResponse);
+
+  // 订阅类
+  rpc SubscribeConnect (SubscribeConnectRequest) returns (stream InfoConnected);
+  rpc SubscribeForward (SubscribeConnectRequest) returns (stream NewForwardMsg);
+  rpc SubscribeCurrentSpeed (SubscribeConnectRequest) returns (stream CurrentSpeedMsg);
+  rpc SubscribeCoreMsg (SubscribeConnectRequest) returns (stream CoreMsg);
+  // Stream unknown inbound peer requests to the local authenticated desktop for approval.
+  rpc BindConnectEvent (stream Decision) returns (stream ConnEvent);
+  rpc GetVersion (NullRequest) returns (GetVersionResponse);
+  rpc GetForwardBlockedAddresses (NullRequest) returns (ForwardBlockedAddresses);
+  rpc SetForwardBlockedAddresses (ForwardBlockedAddresses) returns (BaseResponse);
+}
