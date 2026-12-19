@@ -394,7 +394,21 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
                                 ),
                               ),
                               if (widget.controller.snapshot.trusted.containsKey(device.publicKey))
-                                _statusTag('已信任')
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _statusTag('已信任'),
+                                    TextButton(
+                                      onPressed: _busy
+                                          ? null
+                                          : () => _run(
+                                              () => widget.controller.gateway.connectKey(device.publicKey),
+                                              success: '已发起连接',
+                                            ),
+                                      child: const Text('连接'),
+                                    ),
+                                  ],
+                                )
                               else
                                 OutlinedButton(
                                   onPressed: _busy
