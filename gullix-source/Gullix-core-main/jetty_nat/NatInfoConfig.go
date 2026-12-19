@@ -178,6 +178,7 @@ func (m *NatInfoManager) FlushConfig() error {
 	m.mu.Lock()
 	m.Config = appCfg
 	m.mu.Unlock()
+	m.attachAccountAutoConnect(appCfg)
 
 	ConfigReLoadCh.Publish(appCfg)
 	return nil

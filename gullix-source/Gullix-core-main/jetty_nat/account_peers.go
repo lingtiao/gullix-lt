@@ -89,11 +89,13 @@ func (a *AppConfig) fetchAccountPeers(ctx context.Context, lookup func(context.C
 	request, cancel := context.WithTimeout(ctx, accountLookupTimeout)
 	defer cancel()
 	peers, err := lookup(request)
+	updated := false
 	a.mu.Lock()
 	previous := a.accountPeers
 	if ctx.Err() == nil && (err == nil || account.DeviceAuthorizationRejected(err)) {
 		a.accountPeers = peers
 		a.accountPeersUntil = time.Now().Add(accountPeersTTL)
+		updated = true
 	} else if !time.Now().Before(a.accountPeersUntil) {
 		a.accountPeers = nil
 	}
@@ -106,10 +108,14 @@ func (a *AppConfig) fetchAccountPeers(ctx context.Context, lookup func(context.C
 	if onDemand {
 		a.accountPeerSync.lastMiss = time.Now()
 	}
+	callback := a.accountPeersUpdated
 	a.accountPeerSync.pending = nil
 	close(done)
 	a.mu.Unlock()
 	for _, key := range removed {
 		a.EnforcePeerPermissions(key)
+	}
+	if updated && ctx.Err() == nil && callback != nil {
+		callback()
 	}
 }

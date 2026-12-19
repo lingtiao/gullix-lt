@@ -78,6 +78,7 @@ func CreatManager(config *AppConfig) (*NatInfoManager, error) {
 		SetManager(previous)
 		return nil, err
 	}
+	m.attachAccountAutoConnect(config)
 
 	return m, nil
 }
@@ -105,9 +106,11 @@ type NatInfoManager struct {
 	Cancel context.CancelFunc
 	Ctx    context.Context
 
-	mu                sync.Mutex
-	tunMu             sync.Mutex
-	selectedDiscovery string
+	mu                     sync.Mutex
+	tunMu                  sync.Mutex
+	selectedDiscovery      string
+	accountAutoConnectOnce sync.Once
+	accountAutoConnect     *accountAutoConnector
 }
 
 func (m *NatInfoManager) GetByName(name string) (*Info, bool) {

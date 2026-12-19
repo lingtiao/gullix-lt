@@ -101,6 +101,10 @@ class DemoGateway implements CoreGateway {
   @override
   Future<void> syncAccountServiceUrl(String? custom) async {}
   @override
+  bool get coreHandlesAutoConnect => false;
+  @override
+  Future<void> syncAutoConnectSameAccount(bool enabled) async {}
+  @override
   String get dataDirectory => '浏览器演示 · 不读写真实核心配置';
   @override
   Stream<CoreEvent> get events => _events.stream;

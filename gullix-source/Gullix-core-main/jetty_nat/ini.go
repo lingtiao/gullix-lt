@@ -50,6 +50,7 @@ type AppConfig struct {
 	accountPeers                map[string]string
 	accountPeersUntil           time.Time
 	accountPeerSync             accountPeerSync
+	accountPeersUpdated         func()
 	federationRoster            map[string]relaypolicy.Site
 	federationUntil             time.Time
 	peerBlocks                  map[string]peerBlock

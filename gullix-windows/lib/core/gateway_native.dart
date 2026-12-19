@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../generated/core_grpc/core_api.pbgrpc.dart' as rpc;
 import 'account_service.dart';
 import 'account_service_storage.dart';
+import 'auto_connect_storage.dart';
 import 'core_autostart.dart';
 import 'models.dart';
 import 'lighthouse_health.dart';
@@ -413,6 +414,13 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
   @override
   Future<void> syncAccountServiceUrl(String? custom) =>
       syncAccountServiceUrlFile(_directory, custom);
+
+  @override
+  bool get coreHandlesAutoConnect => true;
+
+  @override
+  Future<void> syncAutoConnectSameAccount(bool enabled) =>
+      syncAutoConnectSameAccountFile(_directory, enabled);
 
   @override
   Future<void> setCoreAutoStart(bool enabled) async {

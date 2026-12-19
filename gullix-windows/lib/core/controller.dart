@@ -211,6 +211,7 @@ class AppController extends ChangeNotifier {
         !connected ||
         gateway.demo ||
         !gateway.activated ||
+        gateway.coreHandlesAutoConnect ||
         !autoConnectSameAccount ||
         _autoConnecting) {
       return;
@@ -419,6 +420,11 @@ class AppController extends ChangeNotifier {
       favorites.addAll(_prefs!.getStringList('favorites') ?? []);
       await gateway.discover();
       if (_disposed) return;
+      try {
+        await gateway.syncAutoConnectSameAccount(autoConnectSameAccount);
+      } catch (_) {
+        // 核心端自动连接开关文件写入失败不阻止客户端启动。
+      }
       try {
         await gateway.syncAccountServiceUrl(accountServiceUrl);
       } catch (_) {
@@ -676,6 +682,11 @@ class AppController extends ChangeNotifier {
     autoConnectSameAccount = value;
     notifyListeners();
     await _prefs?.setBool('autoConnectSameAccount', value);
+    try {
+      await gateway.syncAutoConnectSameAccount(value);
+    } catch (_) {
+      // 偏好已保存；核心端开关文件写入失败不影响设置本身。
+    }
     if (value) unawaited(_autoConnectAccountPeers());
   }
 
@@ -701,6 +712,9 @@ class AppController extends ChangeNotifier {
     } catch (_) {
       // 新数据目录不可写时保留当前设置。
     }
+    try {
+      await gateway.syncAutoConnectSameAccount(autoConnectSameAccount);
+    } catch (_) {}
     if (coreAutoStart && gateway.coreAutoStartSupported) {
       await gateway.setCoreAutoStart(true);
     }

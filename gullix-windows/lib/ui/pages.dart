@@ -1740,8 +1740,8 @@ extension _Pages on _GullixShellState {
               Icons.link_rounded,
               c.tr('自动连接同账号设备', 'Auto-connect same-account devices'),
               c.tr(
-                '同一激活 Key 的设备在核心连接后自动连接；不会自动连接跨账号好友',
-                'Devices activated with the same key connect automatically after the core connects; cross-account friends are never auto-connected',
+                '由核心执行：同一激活 Key 的设备在核心运行时自动连接，无需打开客户端；不会自动连接跨账号好友或灯塔',
+                'Handled by the core: devices with the same activation key connect automatically while the core runs, even without the app open; cross-account friends and lighthouses are never auto-connected',
               ),
               Switch(
                 value: c.autoConnectSameAccount,

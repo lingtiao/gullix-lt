@@ -25,6 +25,7 @@ class LifecycleGateway extends DemoGateway {
   bool coreAutoStartSupportedValue = true;
   bool systemStarted = false;
   bool failConnect = false;
+  bool handlesAutoConnectByCore = false;
   Map<String, String> peers = const {};
   CoreSnapshot snapshot = const CoreSnapshot();
   final List<String> connected = [];
@@ -35,6 +36,7 @@ class LifecycleGateway extends DemoGateway {
       chooseExistingCalls = 0;
   final List<bool> autoStartCalls = [];
   final List<String?> accountUrlSyncCalls = [];
+  final List<bool> autoConnectSyncCalls = [];
 
   @override
   Map<String, String> get accountPeers => peers;
@@ -94,6 +96,14 @@ class LifecycleGateway extends DemoGateway {
   @override
   Future<void> syncAccountServiceUrl(String? custom) async {
     accountUrlSyncCalls.add(custom);
+  }
+
+  @override
+  bool get coreHandlesAutoConnect => handlesAutoConnectByCore;
+
+  @override
+  Future<void> syncAutoConnectSameAccount(bool enabled) async {
+    autoConnectSyncCalls.add(enabled);
   }
 
   @override
@@ -391,6 +401,69 @@ void main() {
     expect(await mirror.exists(), isTrue);
     await gateway.syncAccountServiceUrl('');
     expect(await mirror.exists(), isFalse);
+  });
+
+  test('core-handled auto-connect skips the legacy client loop and syncs the setting', () async {
+    SharedPreferences.setMockInitialValues({'startCoreOnLaunch': false});
+    final gateway = LifecycleGateway()
+      ..running = true
+      ..handlesAutoConnectByCore = true
+      ..peers = {'a' * 64: 'laptop'};
+    final controller = AppController(gateway);
+    addTearDown(controller.shutdown);
+    await controller.initialize();
+    await controller.refresh();
+    expect(controller.connected, isTrue);
+    expect(gateway.connected, isEmpty);
+    expect(gateway.autoConnectSyncCalls, [true]);
+
+    await controller.setAutoConnectSameAccount(false);
+    expect(gateway.autoConnectSyncCalls, [true, false]);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('autoConnectSameAccount'), isFalse);
+
+    await controller.chooseExisting();
+    expect(gateway.autoConnectSyncCalls, [true, false, false]);
+  });
+
+  test('legacy client auto-connect remains as fallback for older cores', () async {
+    SharedPreferences.setMockInitialValues({'startCoreOnLaunch': false});
+    final gateway = LifecycleGateway()
+      ..running = true
+      ..peers = {'a' * 64: 'laptop'};
+    final controller = AppController(gateway);
+    addTearDown(controller.shutdown);
+    await controller.initialize();
+    await controller.refresh();
+    expect(gateway.coreHandlesAutoConnect, isFalse);
+    expect(gateway.connected, contains('a' * 64));
+  });
+
+  test('native gateway mirrors the same-account auto-connect setting', () async {
+    SharedPreferences.setMockInitialValues({});
+    final directory = await Directory.systemTemp.createTemp('gullix-auto-connect-');
+    addTearDown(() async {
+      try {
+        await directory.delete(recursive: true);
+      } catch (_) {}
+    });
+    final gateway = NativeGateway(
+      directoryOverride: directory.path,
+      requireActivation: false,
+      enableLighthouses: false,
+    );
+    addTearDown(gateway.dispose);
+    await gateway.discover();
+    expect(gateway.coreHandlesAutoConnect, isTrue);
+    final mirror = File(
+      '${directory.path}${Platform.pathSeparator}config'
+      '${Platform.pathSeparator}auto-connect-same-account',
+    );
+    await gateway.syncAutoConnectSameAccount(true);
+    expect(await mirror.readAsString(), '1\n');
+    await gateway.syncAutoConnectSameAccount(false);
+    expect(await mirror.readAsString(), '0\n');
+    expect(await mirror.exists(), isTrue);
   });
 
   test('core auto-start registrar creates an elevated interactive logon task', () async {
