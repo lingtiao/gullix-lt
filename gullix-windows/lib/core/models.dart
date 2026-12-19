@@ -373,6 +373,9 @@ abstract class CoreGateway {
   Future<bool> refreshAccountPeers();
   Future<void> activate(String key);
   bool get ownsProcess;
+  bool get coreAutoStartSupported;
+  bool get coreStartedBySystem;
+  Future<void> setCoreAutoStart(bool enabled);
   String get dataDirectory;
   bool get usesCustomLighthouse;
   LighthouseStatus? get customLighthouse;

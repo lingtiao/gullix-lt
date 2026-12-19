@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../generated/core_grpc/core_api.pbgrpc.dart' as rpc;
 import 'account_service.dart';
+import 'core_autostart.dart';
 import 'models.dart';
 import 'lighthouse_health.dart';
 
@@ -69,6 +70,10 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
   Process? _process;
   Process? _stoppingProcess;
   bool _stoppedIntentionally = false;
+  String _controlHost = '';
+  int _controlPort = 0;
+  bool _coreStartedBySystem = false;
+  DateTime? _coreOriginCheckedAt;
   ClientChannel? _channel;
   rpc.CoreEngineClient? _client;
   final _events = StreamController<CoreEvent>.broadcast();
@@ -83,6 +88,10 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
   bool get initialized => _initialized;
   @override
   bool get ownsProcess => _process != null || _androidActive;
+  @override
+  bool get coreAutoStartSupported => Platform.isWindows;
+  @override
+  bool get coreStartedBySystem => _coreStartedBySystem;
   @override
   String get dataDirectory => _directory;
   @override
@@ -311,6 +320,125 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
     return sections;
   }
 
+  Future<bool> _attachExistingCore() async {
+    for (var attempt = 0; attempt < 5; attempt++) {
+      if (_disposed) return false;
+      try {
+        await _attach();
+        return true;
+      } catch (_) {
+        if (_disposed) return false;
+        await Future<void>.delayed(
+          Duration(milliseconds: attempt == 0 ? 300 : 400),
+        );
+      }
+    }
+    return false;
+  }
+
+  Future<bool> _controlPortListening() async {
+    if (_controlHost.isEmpty || _controlPort == 0) return false;
+    try {
+      final socket = await Socket.connect(
+        _controlHost,
+        _controlPort,
+        timeout: const Duration(milliseconds: 500),
+      );
+      socket.destroy();
+      return true;
+    } on SocketException {
+      return false;
+    } on TimeoutException {
+      // An ambiguous loopback timeout must never start a second core.
+      return true;
+    }
+  }
+
+  File get _coreAutoStartMarker => File(
+    '$_directory${Platform.pathSeparator}run'
+    '${Platform.pathSeparator}core-autostart.pid',
+  );
+
+  Future<void> _clearCoreAutoStartMarker() async {
+    try {
+      final marker = _coreAutoStartMarker;
+      if (await marker.exists()) await marker.delete();
+    } catch (_) {}
+  }
+
+  Future<void> _refreshCoreOrigin() async {
+    if (!Platform.isWindows || _disposed) return;
+    final now = DateTime.now();
+    final checked = _coreOriginCheckedAt;
+    if (checked != null &&
+        now.difference(checked) < const Duration(seconds: 30)) {
+      return;
+    }
+    _coreOriginCheckedAt = now;
+    var startedBySystem = false;
+    try {
+      final marker = _coreAutoStartMarker;
+      if (await marker.exists()) {
+        final pid = int.tryParse((await marker.readAsString()).trim());
+        if (pid != null && pid > 0) {
+          final result = await Process.run(
+            'tasklist.exe',
+            ['/FI', 'PID eq $pid', '/FO', 'CSV', '/NH'],
+            runInShell: false,
+          );
+          final output = result.stdout.toString().toLowerCase();
+          startedBySystem =
+              result.exitCode == 0 && output.contains('gullix-core.exe');
+        }
+      }
+    } catch (_) {
+      startedBySystem = false;
+    }
+    if (_disposed) return;
+    _coreStartedBySystem = startedBySystem;
+  }
+
+  Future<void> _terminateOwnedProcess(Process process) async {
+    try {
+      process.kill();
+    } catch (_) {}
+    try {
+      await process.exitCode.timeout(const Duration(milliseconds: 900));
+    } on TimeoutException {
+      throw StateError('无法结束由本客户端启动的核心进程');
+    }
+  }
+
+  @override
+  Future<void> setCoreAutoStart(bool enabled) async {
+    if (!coreAutoStartSupported) {
+      if (enabled) {
+        throw StateError('目前仅 Windows 支持核心开机自启动');
+      }
+      return;
+    }
+    if (enabled) {
+      if (_directory.isEmpty) throw StateError('尚未选择数据目录');
+      final launcher = File(
+        '${File(Platform.resolvedExecutable).parent.path}'
+        '${Platform.pathSeparator}gullix_core_startup.exe',
+      );
+      if (!await launcher.exists()) {
+        throw StateError('缺少核心自启动启动器 gullix_core_startup.exe，请重新安装 Gullix');
+      }
+      await _binary('gullix-core');
+      await CoreAutoStartRegistrar(
+        dataDirectory: _directory,
+        launcherPath: launcher.absolute.path,
+      ).setEnabled(true);
+      return;
+    }
+    await CoreAutoStartRegistrar(
+      dataDirectory: _directory,
+      launcherPath: '',
+    ).setEnabled(false);
+  }
+
   Future<void> _attach() async {
     if (!_initialized) throw StateError('尚未创建本机身份，请先开始使用');
     if (requireActivation && !_accountVerified) {
@@ -333,6 +461,9 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
         !(InternetAddress.tryParse(host)?.isLoopback ?? false)) {
       throw StateError('仅允许连接本机回环控制接口');
     }
+    final port = int.parse(endpoint.substring(split + 1));
+    _controlHost = host;
+    _controlPort = port;
     final cert = File('$_directory/config/control-cert.pem');
     if (!await cert.exists()) throw StateError('核心尚未启动，未找到本地控制证书');
     final certificates = await cert.readAsBytes();
@@ -340,7 +471,7 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
     if (_disposed) return;
     _channel = ClientChannel(
       host,
-      port: int.parse(endpoint.substring(split + 1)),
+      port: port,
       options: ChannelOptions(
         credentials: ChannelCredentials.secure(certificates: certificates),
       ),
@@ -558,6 +689,11 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
       if (enableLighthouses) {
         unawaited(maintainLighthouses(config.data.publicKey));
       }
+      if (ownsProcess) {
+        _coreStartedBySystem = false;
+      } else {
+        await _refreshCoreOrigin();
+      }
       return CoreSnapshot(
         name: config.data.name,
         tunEnabled:
@@ -690,19 +826,26 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
     if (requireActivation) await _accountAction('check');
     if (_disposed) return;
     if (_androidRuntime != null) return _startAndroidCore();
-    try {
-      await _attach();
-      return;
-    } catch (_) {}
+    // Attach to an existing core first (for example one started at sign-in or
+    // by another GUI instance) so a second core is never launched blindly.
+    if (await _attachExistingCore()) return;
+    if (_disposed) return;
+    if (await _controlPortListening()) {
+      throw StateError(
+        '本地核心控制端口已被占用，但连接或认证失败。请检查核心版本与数据目录，或稍后重试；不会启动第二个核心。',
+      );
+    }
     if (_disposed) return;
     if (_process != null) throw StateError('核心进程仍在运行，请查看日志或先停止核心');
+    await _clearCoreAutoStartMarker();
+    _coreStartedBySystem = false;
+    _coreOriginCheckedAt = null;
     final process = await Process.start(
       await _binary('gullix-core'),
       [
         '--data-dir',
         _directory,
         '--no-pause',
-        if (Platform.isMacOS) '--managed',
       ],
       workingDirectory: _directory,
       environment: {
@@ -712,10 +855,11 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
       runInShell: false,
       mode: ProcessStartMode.normal,
     );
-    if (_disposed) {
-      process.kill();
-      return;
-    }
+    // The core is independent of this GUI: no --managed flag and no stdin
+    // ownership. Closing the GUI must leave the core running.
+    unawaited(
+      process.stdin.close().then((_) {}, onError: (Object _) {}),
+    );
     _process = process;
     // Drain both pipes; raw process text may contain sensitive operational data.
     process.stdout.drain<void>();
@@ -837,32 +981,85 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
       return;
     }
     final process = _process;
-    if (process == null) throw StateError('此核心由其他程序启动，请在启动它的程序中关闭');
+    if (_client == null) {
+      try {
+        await _attach();
+      } catch (_) {}
+    }
+    if (_client == null) {
+      if (process != null) {
+        // The GUI spawned this process and never attached; it is safe to end it.
+        _stoppedIntentionally = true;
+        await _terminateOwnedProcess(process);
+        _process = null;
+        _coreStartedBySystem = false;
+        await _clearCoreAutoStartMarker();
+        await _closeChannel();
+        return;
+      }
+      throw StateError('未连接到本地核心');
+    }
     _stoppedIntentionally = true;
     _stoppingProcess = process;
+    var exited = false;
     try {
       await _cancelSubscriptions();
-      await api.closeCore(
-        rpc.GetAllConnectionsRequest(),
-        options: CallOptions(timeout: const Duration(milliseconds: 650)),
-      );
-    } catch (_) {}
-    try {
-      await process.exitCode.timeout(const Duration(milliseconds: 1250));
-    } on TimeoutException {
-      process.kill();
-      await process.exitCode.timeout(const Duration(milliseconds: 500));
+      var closeAccepted = false;
+      try {
+        final response = await api.closeCore(
+          rpc.GetAllConnectionsRequest(),
+          options: CallOptions(timeout: const Duration(milliseconds: 1500)),
+        );
+        closeAccepted = response.success;
+      } catch (_) {}
+      if (process != null) {
+        try {
+          await process.exitCode.timeout(const Duration(seconds: 5));
+          exited = true;
+        } on TimeoutException {
+          // Only a core spawned by this GUI may be terminated directly.
+          await _terminateOwnedProcess(process);
+          exited = true;
+        }
+      } else {
+        final deadline = DateTime.now().add(const Duration(seconds: 6));
+        while (DateTime.now().isBefore(deadline)) {
+          if (!await _controlPortListening()) break;
+          await Future<void>.delayed(const Duration(milliseconds: 150));
+        }
+        exited = !await _controlPortListening();
+        if (!exited) {
+          throw StateError(
+            closeAccepted
+                ? '核心未在预期时间内退出，请稍后重试'
+                : '核心没有响应停止请求，可能版本过旧或尚未就绪',
+          );
+        }
+      }
+    } catch (_) {
+      _stoppedIntentionally = false;
+      rethrow;
+    } finally {
+      if (identical(_stoppingProcess, process)) _stoppingProcess = null;
+      if (exited) {
+        _process = null;
+        _coreStartedBySystem = false;
+        _coreOriginCheckedAt = null;
+        await _clearCoreAutoStartMarker();
+      }
+      await _closeChannel();
     }
-    _process = null;
-    await _closeChannel();
   }
 
   @override
   Future<void> restart() async {
-    if (_androidRuntime != null || _process != null) {
+    if (_androidRuntime != null) {
       await stop();
-    } else if (_client != null) {
-      throw StateError('独立运行的核心请在原程序中重启');
+      await start();
+      return;
+    }
+    if (_process != null || _client != null) {
+      await stop();
     }
     await start();
   }
@@ -1481,6 +1678,8 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
     await _channel?.shutdown();
     _channel = null;
     _client = null;
+    _coreStartedBySystem = false;
+    _coreOriginCheckedAt = null;
   }
 
   @override
@@ -1488,7 +1687,8 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
     if (_disposed) return;
     _disposed = true;
     await _androidEvents?.cancel();
-    if (_process != null) await stop();
+    // Exiting the GUI only releases its own connection. The core keeps running
+    // independently; stopping it is an explicit user action via stop().
     await _closeChannel();
     await _events.close();
   }

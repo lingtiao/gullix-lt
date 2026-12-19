@@ -45,3 +45,9 @@ add_executable(gullix_startup WIN32 "startup.cpp")
 apply_standard_settings(gullix_startup)
 target_link_libraries(gullix_startup PRIVATE "shell32.lib")
 target_link_options(gullix_startup PRIVATE "/MANIFESTUAC:level='asInvoker' uiAccess='false'")
+
+# Hidden launcher for the independent core at sign-in (no console window).
+add_executable(gullix_core_startup WIN32 "core_startup.cpp")
+apply_standard_settings(gullix_core_startup)
+target_link_libraries(gullix_core_startup PRIVATE "shell32.lib")
+target_link_options(gullix_core_startup PRIVATE "/MANIFESTUAC:level='asInvoker' uiAccess='false'")

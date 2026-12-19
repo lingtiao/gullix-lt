@@ -88,6 +88,16 @@ class DemoGateway implements CoreGateway {
   @override
   bool get ownsProcess => true;
   @override
+  bool get coreAutoStartSupported => false;
+  @override
+  bool get coreStartedBySystem => false;
+  @override
+  Future<void> setCoreAutoStart(bool enabled) async {
+    if (enabled) {
+      throw UnsupportedError('演示模式不支持核心开机自启动');
+    }
+  }
+  @override
   String get dataDirectory => '浏览器演示 · 不读写真实核心配置';
   @override
   Stream<CoreEvent> get events => _events.stream;

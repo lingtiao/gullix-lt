@@ -888,7 +888,7 @@ class _GullixShellState extends State<GullixShell> {
             const SizedBox(width: 8),
             TextButton(
               onPressed: () => perform(
-                c.gateway.chooseExisting,
+                c.chooseExisting,
                 success: c.tr('已选择已有身份', 'Existing identity selected'),
               ),
               child: Text(c.tr('使用已有身份', 'Use existing identity')),

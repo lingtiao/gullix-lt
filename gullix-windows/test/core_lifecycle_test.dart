@@ -1,0 +1,507 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:gullix_desktop/main.dart';
+import 'package:gullix_desktop/core/controller.dart';
+import 'package:gullix_desktop/core/core_autostart.dart';
+import 'package:gullix_desktop/core/gateway_demo.dart';
+import 'package:gullix_desktop/core/models.dart';
+import 'package:gullix_desktop/core/release.dart';
+
+class LifecycleGateway extends DemoGateway {
+  @override
+  bool get demo => false;
+  @override
+  bool get initialized => true;
+  @override
+  bool get activated => true;
+
+  bool running = true;
+  bool own = false;
+  bool coreAutoStartSupportedValue = true;
+  bool systemStarted = false;
+  bool failConnect = false;
+  Map<String, String> peers = const {};
+  CoreSnapshot snapshot = const CoreSnapshot();
+  final List<String> connected = [];
+  int startCalls = 0,
+      spawnCalls = 0,
+      stopCalls = 0,
+      restartCalls = 0,
+      chooseExistingCalls = 0;
+  final List<bool> autoStartCalls = [];
+
+  @override
+  Map<String, String> get accountPeers => peers;
+  @override
+  bool get ownsProcess => own;
+  @override
+  bool get coreAutoStartSupported => coreAutoStartSupportedValue;
+  @override
+  bool get coreStartedBySystem => systemStarted;
+  @override
+  String get dataDirectory => r'C:\data\gullix';
+
+  @override
+  Future<void> discover() async {}
+  @override
+  Future<bool> refreshAccountPeers() async => false;
+  @override
+  Future<CoreSnapshot> refresh() async {
+    if (!running) throw const CoreIdle();
+    return snapshot;
+  }
+
+  @override
+  Future<void> start() async {
+    startCalls++;
+    if (running) {
+      own = false;
+      return;
+    }
+    spawnCalls++;
+    running = true;
+    own = true;
+  }
+
+  @override
+  Future<void> stop() async {
+    stopCalls++;
+    running = false;
+    own = false;
+  }
+
+  @override
+  Future<void> restart() async {
+    restartCalls++;
+    await stop();
+    await start();
+  }
+
+  @override
+  Future<void> setCoreAutoStart(bool enabled) async {
+    if (enabled && !coreAutoStartSupportedValue) {
+      throw StateError('unsupported');
+    }
+    autoStartCalls.add(enabled);
+  }
+
+  @override
+  Future<void> chooseExisting() async {
+    chooseExistingCalls++;
+  }
+
+  @override
+  Future<void> connectKey(String key) async {
+    connected.add(key);
+    if (failConnect) throw StateError('connect failed');
+  }
+}
+
+ProcessResult processResult(int exitCode, [String stdout = '', String stderr = '']) =>
+    ProcessResult(1, exitCode, stdout, stderr);
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('auto-connect connects same-key devices, skipping self, online and lighthouses', () async {
+    final self = '1' * 64, online = '2' * 64, lighthouse = '3' * 64;
+    final peerA = '4' * 64, peerB = '5' * 64;
+    var clock = DateTime(2026, 1, 1, 12);
+    final gateway = LifecycleGateway()
+      ..snapshot = CoreSnapshot(
+        publicKey: self,
+        devices: [
+          Device(name: 'online', key: online, address: '', status: 'connected'),
+        ],
+        lighthouses: [
+          LighthouseStatus(
+            name: 'lh',
+            address: '1.2.3.4:5504',
+            publicKey: lighthouse,
+          ),
+        ],
+      )
+      ..peers = {
+        self: 'self',
+        online: 'online device',
+        lighthouse: 'lighthouse',
+        peerA: 'peer-a',
+        peerB: 'peer-b',
+      };
+    final controller = AppController(gateway, now: () => clock);
+    addTearDown(controller.shutdown);
+
+    await controller.refresh();
+    expect(gateway.connected, unorderedEquals([peerA, peerB]));
+
+    // Within the 45 second cooldown no duplicate connects are issued.
+    clock = clock.add(const Duration(seconds: 44));
+    await controller.refresh();
+    expect(gateway.connected, hasLength(2));
+
+    clock = clock.add(const Duration(seconds: 1));
+    await controller.refresh();
+    expect(gateway.connected, hasLength(4));
+
+    // Disabling the setting stops automatic connections.
+    await controller.setAutoConnectSameAccount(false);
+    clock = clock.add(const Duration(minutes: 5));
+    await controller.refresh();
+    expect(gateway.connected, hasLength(4));
+  });
+
+  test('failed auto-connect attempts wait for the cooldown before retrying', () async {
+    var clock = DateTime(2026, 1, 1, 12);
+    final peer = 'a' * 64;
+    final gateway = LifecycleGateway()
+      ..failConnect = true
+      ..peers = {peer: 'peer'};
+    final controller = AppController(gateway, now: () => clock);
+    addTearDown(controller.shutdown);
+
+    await controller.refresh();
+    expect(gateway.connected, [peer]);
+
+    clock = clock.add(const Duration(seconds: 44));
+    await controller.refresh();
+    expect(gateway.connected, hasLength(1));
+
+    gateway.failConnect = false;
+    clock = clock.add(const Duration(seconds: 1));
+    await controller.refresh();
+    expect(gateway.connected, hasLength(2));
+  });
+
+  test('startup attaches to an existing core without spawning another', () async {
+    SharedPreferences.setMockInitialValues({'startCoreOnLaunch': true});
+    final gateway = LifecycleGateway()
+      ..running = true
+      ..own = false;
+    final controller = AppController(gateway);
+    addTearDown(controller.shutdown);
+
+    await controller.initialize();
+    expect(gateway.startCalls, 1);
+    expect(gateway.spawnCalls, 0);
+    expect(gateway.ownsProcess, isFalse);
+    expect(controller.connected, isTrue);
+  });
+
+  test('startup starts a core only when none is running', () async {
+    SharedPreferences.setMockInitialValues({'startCoreOnLaunch': true});
+    final gateway = LifecycleGateway()..running = false;
+    final controller = AppController(gateway);
+    addTearDown(controller.shutdown);
+
+    await controller.initialize();
+    expect(gateway.startCalls, 1);
+    expect(gateway.spawnCalls, 1);
+    expect(gateway.ownsProcess, isTrue);
+    expect(controller.connected, isTrue);
+  });
+
+  test('start-on-launch setting defaults to true and can disable startup', () async {
+    SharedPreferences.setMockInitialValues({});
+    final gateway = LifecycleGateway()..running = false;
+    final controller = AppController(gateway);
+    addTearDown(controller.shutdown);
+    await controller.initialize();
+    expect(controller.startCoreOnLaunch, isTrue);
+    expect(controller.autoConnectSameAccount, isTrue);
+    expect(controller.coreAutoStart, isFalse);
+    expect(controller.closeToTray, isTrue);
+    expect(gateway.spawnCalls, 1);
+    await controller.shutdown();
+
+    SharedPreferences.setMockInitialValues({'startCoreOnLaunch': false});
+    final offlineGateway = LifecycleGateway()..running = false;
+    final offline = AppController(offlineGateway);
+    addTearDown(offline.shutdown);
+    await offline.initialize();
+    expect(offlineGateway.startCalls, 0);
+    expect(offlineGateway.spawnCalls, 0);
+    expect(offline.connected, isFalse);
+  });
+
+  test('GUI shutdown never stops the core', () async {
+    SharedPreferences.setMockInitialValues({'startCoreOnLaunch': true});
+    final gateway = LifecycleGateway()..running = false;
+    final controller = AppController(gateway);
+    addTearDown(controller.shutdown);
+    await controller.initialize();
+    expect(controller.connected, isTrue);
+    expect(gateway.ownsProcess, isTrue);
+
+    await controller.shutdown();
+    expect(gateway.stopCalls, 0);
+    expect(gateway.running, isTrue);
+    expect(gateway.ownsProcess, isTrue);
+  });
+
+  test('manual stop reports stopped state and allows starting again', () async {
+    SharedPreferences.setMockInitialValues({'startCoreOnLaunch': false});
+    final gateway = LifecycleGateway()
+      ..running = true
+      ..own = false;
+    final controller = AppController(gateway);
+    addTearDown(controller.shutdown);
+    await controller.initialize();
+    expect(controller.connected, isTrue);
+
+    final failure = await controller.run(
+      () => controller.gateway.stop(),
+      success: 'stopped',
+    );
+    expect(failure, isNull);
+    expect(gateway.stopCalls, 1);
+    expect(controller.connected, isFalse);
+    expect(controller.error, isNull);
+
+    final started = await controller.startCore();
+    expect(started, isNull);
+    expect(gateway.spawnCalls, 1);
+    expect(gateway.ownsProcess, isTrue);
+    expect(controller.connected, isTrue);
+  });
+
+  test('core auto-start persists, re-registers on launch and data directory change', () async {
+    SharedPreferences.setMockInitialValues({'startCoreOnLaunch': false});
+    final gateway = LifecycleGateway()
+      ..running = true
+      ..own = false;
+    final controller = AppController(gateway);
+    addTearDown(controller.shutdown);
+    await controller.initialize();
+    expect(controller.coreAutoStart, isFalse);
+    expect(gateway.autoStartCalls, isEmpty);
+
+    await controller.setCoreAutoStart(true);
+    expect(controller.coreAutoStart, isTrue);
+    expect(gateway.autoStartCalls, [true]);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('coreAutoStart'), isTrue);
+
+    await controller.chooseExisting();
+    expect(gateway.chooseExistingCalls, 1);
+    expect(gateway.autoStartCalls, [true, true]);
+
+    final reopenedGateway = LifecycleGateway()
+      ..running = true
+      ..own = false;
+    final reopened = AppController(reopenedGateway);
+    addTearDown(reopened.shutdown);
+    await reopened.initialize();
+    expect(reopened.coreAutoStart, isTrue);
+    expect(reopenedGateway.autoStartCalls, [true]);
+
+    await reopened.setCoreAutoStart(false);
+    expect(reopened.coreAutoStart, isFalse);
+    expect(reopenedGateway.autoStartCalls, [true, false]);
+    expect(prefs.getBool('coreAutoStart'), isFalse);
+  });
+
+  test('core auto-start registrar creates an elevated interactive logon task', () async {
+    final calls = <(String, List<String>)>[];
+    final registrar = CoreAutoStartRegistrar(
+      dataDirectory: r'C:\Users\BHF\AppData\Roaming\Gullix',
+      launcherPath: r'C:\Program Files\Gullix\gullix_core_startup.exe',
+      supported: true,
+      schtasksPath: 'schtasks.exe',
+      run: (executable, arguments) async {
+        calls.add((executable, List.of(arguments)));
+        return processResult(0, 'SUCCESS');
+      },
+    );
+    await registrar.setEnabled(true);
+    expect(calls, hasLength(1));
+    expect(calls.single.$1, 'schtasks.exe');
+    expect(calls.single.$2, [
+      '/Create',
+      '/TN',
+      'Gullix Core',
+      '/TR',
+      '"C:\\Program Files\\Gullix\\gullix_core_startup.exe" '
+          '"C:\\Users\\BHF\\AppData\\Roaming\\Gullix"',
+      '/SC',
+      'ONLOGON',
+      '/RL',
+      'HIGHEST',
+      '/F',
+    ]);
+  });
+
+  test('core auto-start registrar removes only tasks that exist', () async {
+    final calls = <List<String>>[];
+    var queryExit = 1;
+    final registrar = CoreAutoStartRegistrar(
+      dataDirectory: r'C:\data\gullix',
+      launcherPath: r'C:\Gullix\gullix_core_startup.exe',
+      supported: true,
+      schtasksPath: 'schtasks.exe',
+      run: (executable, arguments) async {
+        calls.add(List.of(arguments));
+        return processResult(arguments.first == '/Query' ? queryExit : 0);
+      },
+    );
+    await registrar.setEnabled(false);
+    expect(calls, hasLength(1));
+    expect(calls.single, ['/Query', '/TN', 'Gullix Core']);
+
+    calls.clear();
+    queryExit = 0;
+    await registrar.setEnabled(false);
+    expect(calls, hasLength(2));
+    expect(calls.last, ['/Delete', '/TN', 'Gullix Core', '/F']);
+  });
+
+  test('core auto-start registrar surfaces failures and rejects unsupported platforms', () async {
+    final failing = CoreAutoStartRegistrar(
+      dataDirectory: r'C:\data\gullix',
+      launcherPath: r'C:\Gullix\gullix_core_startup.exe',
+      supported: true,
+      schtasksPath: 'schtasks.exe',
+      run: (executable, arguments) async =>
+          processResult(1, '', 'Access is denied.'),
+    );
+    await expectLater(
+      failing.setEnabled(true),
+      throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          contains('Access is denied.'),
+        ),
+      ),
+    );
+
+    var ran = false;
+    final unsupported = CoreAutoStartRegistrar(
+      dataDirectory: r'C:\data\gullix',
+      launcherPath: r'C:\Gullix\gullix_core_startup.exe',
+      supported: false,
+      schtasksPath: 'schtasks.exe',
+      run: (executable, arguments) async {
+        ran = true;
+        return processResult(0);
+      },
+    );
+    await unsupported.setEnabled(false);
+    expect(ran, isFalse);
+    await expectLater(
+      unsupported.setEnabled(true),
+      throwsA(isA<UnsupportedError>()),
+    );
+  });
+
+  testWidgets('settings can stop the core and start it again', (tester) async {
+    SharedPreferences.setMockInitialValues({'startCoreOnLaunch': false});
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final gateway = LifecycleGateway()
+      ..running = true
+      ..own = false;
+    final controller = AppController(gateway);
+    addTearDown(controller.shutdown);
+    await controller.initialize();
+    await tester.pumpWidget(
+      GullixApp(
+        controller: controller,
+        loadRelease: () async => const ReleaseInfo('0.0.0'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('设置').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('本地核心'), findsOneWidget);
+    expect(find.text('运行中 · 独立运行'), findsOneWidget);
+    expect(find.textContaining('关闭 Gullix 客户端不会停止核心'), findsOneWidget);
+
+    final stop = find.widgetWithText(OutlinedButton, '停止核心');
+    await tester.ensureVisible(stop);
+    await tester.tap(stop);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Gullix 客户端保持打开'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '确认'));
+    await tester.pumpAndSettle();
+    expect(gateway.stopCalls, 1);
+    expect(controller.connected, isFalse);
+    expect(find.text('未运行'), findsOneWidget);
+
+    final start = find.widgetWithText(OutlinedButton, '启动核心');
+    expect(start, findsOneWidget);
+    await tester.ensureVisible(start);
+    await tester.tap(start);
+    await tester.pumpAndSettle();
+    expect(gateway.spawnCalls, 1);
+    expect(controller.connected, isTrue);
+    expect(find.text('运行中 · 由本客户端启动'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(controller.shutdown);
+  });
+
+  testWidgets('settings toggle core autostart and same-account auto-connect', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'startCoreOnLaunch': false});
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final gateway = LifecycleGateway()
+      ..running = true
+      ..own = false;
+    final controller = AppController(gateway);
+    addTearDown(controller.shutdown);
+    await controller.initialize();
+    await tester.pumpWidget(
+      GullixApp(
+        controller: controller,
+        loadRelease: () async => const ReleaseInfo('0.0.0'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('设置').first);
+    await tester.pumpAndSettle();
+
+    final coreRow = find
+        .ancestor(of: find.text('开机启动核心'), matching: find.byType(Row))
+        .first;
+    final coreSwitch = find.descendant(of: coreRow, matching: find.byType(Switch));
+    await tester.ensureVisible(coreSwitch);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(coreSwitch).value, isFalse);
+    await tester.tap(coreSwitch);
+    await tester.pumpAndSettle();
+    expect(controller.coreAutoStart, isTrue);
+    expect(gateway.autoStartCalls, [true]);
+    expect(tester.widget<Switch>(coreSwitch).value, isTrue);
+
+    final peerRow = find
+        .ancestor(
+          of: find.text('自动连接同账号设备'),
+          matching: find.byType(Row),
+        )
+        .first;
+    final peerSwitch = find.descendant(of: peerRow, matching: find.byType(Switch));
+    await tester.ensureVisible(peerSwitch);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(peerSwitch).value, isTrue);
+    await tester.tap(peerSwitch);
+    await tester.pumpAndSettle();
+    expect(controller.autoConnectSameAccount, isFalse);
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('coreAutoStart'), isTrue);
+    expect(prefs.getBool('autoConnectSameAccount'), isFalse);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(controller.shutdown);
+  });
+}

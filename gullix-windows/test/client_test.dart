@@ -181,7 +181,10 @@ void main() {
   }
 
   test('core launch setting is applied on reopen for linked devices', () async {
-    SharedPreferences.setMockInitialValues({'autoStart': true});
+    SharedPreferences.setMockInitialValues({
+      'autoStart': true,
+      'startCoreOnLaunch': false,
+    });
     final first = AppController(StartupGateway());
     addTearDown(first.shutdown);
     await first.initialize();
@@ -218,6 +221,7 @@ void main() {
   testWidgets('manual core startup shows the failure and allows retry', (
     tester,
   ) async {
+    SharedPreferences.setMockInitialValues({'startCoreOnLaunch': false});
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);

@@ -39,9 +39,11 @@ typedef OverviewSize = ({OverviewWidth width, OverviewRatio ratio});
 typedef CoreStartupFailure = ({String message, bool restart});
 
 class AppController extends ChangeNotifier {
-  AppController(this.gateway, {this.diagnostics});
+  AppController(this.gateway, {this.diagnostics, DateTime Function()? now})
+    : _now = now ?? DateTime.now;
   final CoreGateway gateway;
   final ErrorDiagnostics? diagnostics;
+  final DateTime Function() _now;
   bool get errorReporting => diagnostics?.enabled ?? false;
 
   Future<void> setErrorReporting(bool value) async {
@@ -198,7 +200,54 @@ class AppController extends ChangeNotifier {
   }
 
   bool closeToTray = true, autoStart = false;
-  bool startCoreOnLaunch = false;
+  bool startCoreOnLaunch = true;
+  bool coreAutoStart = false;
+  bool autoConnectSameAccount = true;
+  final Map<String, DateTime> _autoConnectAttempts = {};
+  bool _autoConnecting = false;
+
+  Future<void> _autoConnectAccountPeers() async {
+    if (_disposed ||
+        !connected ||
+        gateway.demo ||
+        !gateway.activated ||
+        !autoConnectSameAccount ||
+        _autoConnecting) {
+      return;
+    }
+    final now = _now();
+    final online = {
+      for (final device in snapshot.devices)
+        if (device.online) device.key,
+    };
+    final nonDeviceKeys = {
+      for (final site in snapshot.lighthouses) site.publicKey,
+      if (gateway.customLighthouse != null) gateway.customLighthouse!.publicKey,
+      for (final entry in snapshot.trusted.entries)
+        if (entry.value.startsWith('@lighthouse:')) entry.key,
+    };
+    final targets = gateway.accountPeers.keys.where((key) {
+      if (key.isEmpty ||
+          key == snapshot.publicKey ||
+          online.contains(key) ||
+          nonDeviceKeys.contains(key)) {
+        return false;
+      }
+      final last = _autoConnectAttempts[key];
+      return last == null ||
+          now.difference(last) >= const Duration(seconds: 45);
+    }).toList();
+    if (targets.isEmpty) return;
+    _autoConnecting = true;
+    try {
+      for (final key in targets) {
+        _autoConnectAttempts[key] = now;
+        unawaited(gateway.connectKey(key).catchError((_) {}));
+      }
+    } finally {
+      _autoConnecting = false;
+    }
+  }
   String? accountServiceUrl;
   String get effectiveAccountServiceUrl =>
       resolveAccountServiceUrl(accountServiceUrl);
@@ -343,7 +392,10 @@ class AppController extends ChangeNotifier {
       accountServiceUrl = customAccountUrl.isEmpty ? null : customAccountUrl;
       closeToTray = _prefs!.getBool('closeToTray') ?? true;
       autoStart = _prefs!.getBool('autoStart') ?? false;
-      startCoreOnLaunch = _prefs!.getBool('startCoreOnLaunch') ?? false;
+      startCoreOnLaunch = _prefs!.getBool('startCoreOnLaunch') ?? true;
+      coreAutoStart = _prefs!.getBool('coreAutoStart') ?? false;
+      autoConnectSameAccount =
+          _prefs!.getBool('autoConnectSameAccount') ?? true;
       _overviewOrder = {
         ...(_prefs!.getStringList('overviewOrder') ?? []).where(
           overviewCards.contains,
@@ -367,6 +419,20 @@ class AppController extends ChangeNotifier {
       favorites.addAll(_prefs!.getStringList('favorites') ?? []);
       await gateway.discover();
       if (_disposed) return;
+      if (coreAutoStart && gateway.coreAutoStartSupported) {
+        try {
+          await gateway.setCoreAutoStart(true);
+        } catch (e) {
+          final reason = readableError(e);
+          addActivity(
+            tr(
+              '核心开机自启动同步失败：$reason',
+              'Failed to sync core start on sign-in: $reason',
+            ),
+            error: true,
+          );
+        }
+      }
       _updateDiagnosticIdentity();
       _subscription = gateway.events.listen((e) {
         if (_disposed) return;
@@ -432,7 +498,10 @@ class AppController extends ChangeNotifier {
     if (_refreshing || busy || _disposed) return;
     unawaited(
       gateway.refreshAccountPeers().then((changed) {
-        if (changed && !_disposed) notifyListeners();
+        if (changed && !_disposed) {
+          notifyListeners();
+          unawaited(_autoConnectAccountPeers());
+        }
       }),
     );
     _refreshing = true;
@@ -453,6 +522,7 @@ class AppController extends ChangeNotifier {
         addActivity(gateway.demo ? '已进入交互演示，所有设备和流量均为示例' : '已连接本地核心');
         unawaited(pollFriends());
       }
+      unawaited(_autoConnectAccountPeers());
     } on CoreIdle {
       connected = false;
       up = 0;
@@ -590,6 +660,35 @@ class AppController extends ChangeNotifier {
     startCoreOnLaunch = value;
     notifyListeners();
     await _prefs?.setBool('startCoreOnLaunch', value);
+  }
+
+  Future<void> setAutoConnectSameAccount(bool value) async {
+    autoConnectSameAccount = value;
+    notifyListeners();
+    await _prefs?.setBool('autoConnectSameAccount', value);
+    if (value) unawaited(_autoConnectAccountPeers());
+  }
+
+  Future<void> setCoreAutoStart(bool value) async {
+    if (value && !gateway.coreAutoStartSupported) {
+      throw StateError(
+        tr(
+          '目前仅 Windows 支持核心开机自启动',
+          'Core start on sign-in is currently supported on Windows only',
+        ),
+      );
+    }
+    await gateway.setCoreAutoStart(value);
+    coreAutoStart = value;
+    if (!_disposed) notifyListeners();
+    await _prefs?.setBool('coreAutoStart', value);
+  }
+
+  Future<void> chooseExisting() async {
+    await gateway.chooseExisting();
+    if (coreAutoStart && gateway.coreAutoStartSupported) {
+      await gateway.setCoreAutoStart(true);
+    }
   }
 
   String localizedError(Object error) {

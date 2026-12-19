@@ -314,11 +314,11 @@ extension _Pages on _GullixShellState {
             OutlinedButton(
               onPressed: c.busy
                   ? null
-                  : () => c.connected || backgroundCore
+                  : () => c.connected || c.gateway.ownsProcess
                         ? confirmStop()
                         : startCore(),
               child: Text(
-                c.connected || backgroundCore
+                c.connected || c.gateway.ownsProcess
                     ? c.tr('停止核心', 'Stop core')
                     : c.tr('启动核心', 'Start core'),
               ),
@@ -1683,14 +1683,42 @@ extension _Pages on _GullixShellState {
           children: [
             sectionTitle(c.tr('核心与信任', 'Core and trust')),
             const SizedBox(height: 14),
+            if (!kIsWeb && !c.gateway.demo && !mobile) ...[
+              settingRow(
+                Icons.power_settings_new_rounded,
+                c.tr('开机启动核心', 'Start core on sign-in'),
+                c.gateway.coreAutoStartSupported
+                    ? c.tr(
+                        '登录系统后独立启动本地核心，无需打开客户端。任务以最高权限运行以支持 TUN，需要管理员账户。',
+                        'Start the local core at sign-in without opening Gullix. The task runs with highest privileges for TUN and requires an administrator account.',
+                      )
+                    : c.tr(
+                        '目前仅 Windows 支持核心开机自启动',
+                        'Core start on sign-in is currently supported on Windows only',
+                      ),
+                Switch(
+                  value: c.coreAutoStart,
+                  onChanged: c.gateway.coreAutoStartSupported && !c.busy
+                      ? (v) async {
+                          try {
+                            await c.setCoreAutoStart(v);
+                          } catch (e) {
+                            toast(AppController.readableError(e), error: true);
+                          }
+                        }
+                      : null,
+                ),
+              ),
+              const Divider(),
+            ],
             if (!kIsWeb && !c.gateway.demo) ...[
               settingRow(
                 Icons.power_settings_new_rounded,
                 c.tr('打开 Gullix 时启动核心', 'Start core when opening Gullix'),
                 c.canStartCoreOnLaunch
                     ? c.tr(
-                        '打开应用时验证设备绑定并启动核心',
-                        'Verify the linked device and start the core on launch',
+                        '打开应用时先连接已运行的核心，没有核心时再启动',
+                        'Attach to a running core on launch; start one only when no core is running',
                       )
                     : c.tr(
                         '激活本机设备后可开启',
@@ -1705,6 +1733,19 @@ extension _Pages on _GullixShellState {
               ),
               const Divider(),
             ],
+            settingRow(
+              Icons.link_rounded,
+              c.tr('自动连接同账号设备', 'Auto-connect same-account devices'),
+              c.tr(
+                '同一激活 Key 的设备在核心连接后自动连接；不会自动连接跨账号好友',
+                'Devices activated with the same key connect automatically after the core connects; cross-account friends are never auto-connected',
+              ),
+              Switch(
+                value: c.autoConnectSameAccount,
+                onChanged: c.setAutoConnectSameAccount,
+              ),
+            ),
+            const Divider(),
             settingRow(
               Icons.cell_tower_outlined,
               c.tr('自动寻址', 'Device discovery'),
@@ -1727,24 +1768,38 @@ extension _Pages on _GullixShellState {
               c.tr('本地核心', 'Local core'),
               c.connected
                   ? (c.gateway.ownsProcess
-                        ? c.tr('已连接 · 由本客户端启动', 'Connected · Started by Gullix')
-                        : c.tr(
-                            '已连接 · 独立运行',
-                            'Connected · Running independently',
-                          ))
+                        ? c.tr('运行中 · 由本客户端启动', 'Running · Started by Gullix')
+                        : c.gateway.coreStartedBySystem
+                        ? c.tr('运行中 · 系统开机自启动', 'Running · Started at sign-in')
+                        : c.tr('运行中 · 独立运行', 'Running · Independent'))
+                  : c.gateway.ownsProcess
+                  ? c.tr('正在启动', 'Starting')
                   : backgroundCore
                   ? c.tr('正在连接后台核心', 'Connecting to the background core')
-                  : c.tr('未连接', 'Disconnected'),
+                  : c.tr('未运行', 'Not running'),
               Wrap(
                 spacing: 8,
+                runSpacing: 6,
                 children: [
-                  if (backgroundCore && !c.connected)
+                  if (!c.connected)
+                    OutlinedButton(
+                      onPressed:
+                          c.busy ||
+                              !c.gateway.initialized ||
+                              !c.gateway.activated
+                          ? null
+                          : () => startCore(),
+                      child: Text(c.tr('启动核心', 'Start core')),
+                    ),
+                  if (c.connected || c.gateway.ownsProcess)
                     OutlinedButton(
                       onPressed: c.busy ? null : confirmStop,
                       child: Text(c.tr('停止核心', 'Stop core')),
                     ),
                   OutlinedButton(
-                    onPressed: c.busy ? null : () => startCore(restart: true),
+                    onPressed: c.busy || (!c.connected && !c.gateway.ownsProcess)
+                        ? null
+                        : () => startCore(restart: true),
                     child: Text(c.tr('重启核心', 'Restart core')),
                   ),
                   OutlinedButton(
@@ -1752,6 +1807,16 @@ extension _Pages on _GullixShellState {
                     child: Text(c.tr('诊断记录', 'Diagnostics log')),
                   ),
                 ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                c.tr(
+                  '核心独立运行，关闭 Gullix 客户端不会停止核心。可在上方「本地核心」手动停止核心。',
+                  'The core runs independently; closing Gullix never stops it. Use Stop core above to stop it manually.',
+                ),
+                style: const TextStyle(fontSize: 11, height: 1.6),
               ),
             ),
             const Divider(),

@@ -291,8 +291,8 @@ extension _Dialogs on _GullixShellState {
   Future<void> confirmStop() => confirmAction(
     c.tr('停止本地核心？', 'Stop the local core?'),
     c.tr(
-      '设备连接和转发服务将中断。之后可以随时重新启动。',
-      'Device connections and forwarded services will disconnect. You can restart at any time.',
+      '会断开所有设备连接、服务转发和 TUN。Gullix 客户端保持打开，之后可随时重新启动核心。',
+      'All device connections, service forwards and TUN will stop. The Gullix client stays open and you can start the core again at any time.',
     ),
     c.gateway.stop,
     c.tr('本地核心已停止', 'Local core stopped'),

@@ -16,6 +16,9 @@ class SocialGateway extends DemoGateway {
   @override
   bool get activated => true;
 
+  Map<String, String> accountPeersOverride = const {};
+  @override
+  Map<String, String> get accountPeers => accountPeersOverride;
   List<FriendRequestItem> requests = const [];
   List<TrustRequestItem> pending = const [];
   List<TrustRequestItem> outgoing = const [];
@@ -218,6 +221,16 @@ void main() {
     );
     expect(controller.pendingSocialCount, 0);
     expect(notifications, 2);
+  });
+
+  test('same-account peers auto-connect on refresh', () async {
+    SharedPreferences.setMockInitialValues({'startCoreOnLaunch': false});
+    final gateway = SocialGateway()
+      ..accountPeersOverride = {'a' * 64: 'same-account'};
+    final controller = AppController(gateway);
+    addTearDown(controller.shutdown);
+    await controller.refresh();
+    expect(gateway.connectedKeys, contains('a' * 64));
   });
 
   test('account service address validation matches gullix-init rules', () {
