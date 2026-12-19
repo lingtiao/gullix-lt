@@ -17,8 +17,9 @@ class LifecycleGateway extends DemoGateway {
   bool get demo => false;
   @override
   bool get initialized => true;
+  bool accountActivated = true;
   @override
-  bool get activated => true;
+  bool get activated => accountActivated;
 
   bool running = true;
   bool own = false;
@@ -33,7 +34,11 @@ class LifecycleGateway extends DemoGateway {
       spawnCalls = 0,
       stopCalls = 0,
       restartCalls = 0,
-      chooseExistingCalls = 0;
+      chooseExistingCalls = 0,
+      unbindCalls = 0;
+  bool failUnbind = false;
+  String unbindErrorMessage = '无法连接官网认证服务，请检查网络后重试';
+  final List<String> activateCalls = [];
   final List<bool> autoStartCalls = [];
   final List<String?> accountUrlSyncCalls = [];
   final List<bool> autoConnectSyncCalls = [];
@@ -76,6 +81,21 @@ class LifecycleGateway extends DemoGateway {
     stopCalls++;
     running = false;
     own = false;
+  }
+
+  @override
+  Future<void> activate(String key) async {
+    activateCalls.add(key);
+    accountActivated = true;
+  }
+
+  @override
+  Future<void> unbindAccount() async {
+    unbindCalls++;
+    if (failUnbind) {
+      throw StateError(unbindErrorMessage);
+    }
+    accountActivated = false;
   }
 
   @override
@@ -677,6 +697,177 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool('coreAutoStart'), isTrue);
     expect(prefs.getBool('autoConnectSameAccount'), isFalse);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(controller.shutdown);
+  });
+
+  testWidgets('settings unbind entry can be cancelled without a request', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'startCoreOnLaunch': false});
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final gateway = LifecycleGateway()
+      ..running = true
+      ..own = false;
+    final controller = AppController(gateway);
+    addTearDown(controller.shutdown);
+    await controller.initialize();
+    await tester.pumpWidget(
+      GullixApp(
+        controller: controller,
+        loadRelease: () async => const ReleaseInfo('0.0.0'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('设置').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('解绑当前激活 Key'), findsOneWidget);
+    final button = find.widgetWithText(TextButton, '解绑 / 切换 Key');
+    expect(button, findsOneWidget);
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('解绑当前激活 Key？'), findsOneWidget);
+    expect(find.textContaining('config/account.json'), findsWidgets);
+    expect(find.textContaining('core.ini'), findsWidgets);
+    await tester.tap(find.widgetWithText(TextButton, '取消').last);
+    await tester.pumpAndSettle();
+
+    expect(gateway.unbindCalls, 0);
+    expect(gateway.stopCalls, 0);
+    expect(gateway.accountActivated, isTrue);
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(controller.shutdown);
+  });
+
+  testWidgets('confirming unbind stops core, clears caches, and reactivates', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'startCoreOnLaunch': false});
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final gateway = LifecycleGateway()
+      ..running = true
+      ..own = false;
+    final controller = AppController(gateway);
+    addTearDown(controller.shutdown);
+    await controller.initialize();
+    controller.applySocialState(
+      requests: const [
+        FriendRequestItem(
+          requestId: 'r1',
+          direction: 'incoming',
+          username: 'alice',
+          accountId: 'acct-a',
+          status: 'pending',
+        ),
+      ],
+      pending: const [
+        TrustRequestItem(requestId: 't1', status: 'pending'),
+      ],
+      outgoing: const [],
+      nextFriends: const [
+        Friend(id: 'f1', username: 'bob', accountId: 'acct-b'),
+      ],
+      devices: {
+        'f1': [FriendDevice(name: 'bob-pc', publicKey: 'b' * 64)],
+      },
+    );
+    expect(controller.pendingSocialCount, 2);
+    await tester.pumpWidget(
+      GullixApp(
+        controller: controller,
+        loadRelease: () async => const ReleaseInfo('0.0.0'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('设置').first);
+    await tester.pumpAndSettle();
+    final button = find.widgetWithText(TextButton, '解绑 / 切换 Key');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('将先停止核心再解绑'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, '确认解绑'));
+    await tester.pumpAndSettle();
+    expect(gateway.stopCalls, 1);
+    expect(gateway.unbindCalls, 1);
+    expect(gateway.accountActivated, isFalse);
+    expect(controller.connected, isFalse);
+    expect(controller.pendingSocialCount, 0);
+    expect(controller.friends, isEmpty);
+    expect(controller.friendDevices, isEmpty);
+
+    expect(find.text('激活这台 Windows 电脑'), findsOneWidget);
+    final newKey = 'GX1-${'a' * 64}';
+    await tester.enterText(find.byType(TextFormField), newKey);
+    await tester.tap(find.widgetWithText(FilledButton, '确定'));
+    await tester.pumpAndSettle();
+    expect(gateway.activateCalls, [newKey]);
+    expect(gateway.accountActivated, isTrue);
+    expect(controller.connected, isTrue);
+    expect(gateway.spawnCalls, 1);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(controller.shutdown);
+  });
+
+  testWidgets('unbind failure keeps activation and offers retry', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'startCoreOnLaunch': false});
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final gateway = LifecycleGateway()
+      ..running = true
+      ..own = false
+      ..failUnbind = true
+      ..unbindErrorMessage = '设备激活凭据无效，请重新导入激活 Key';
+    final controller = AppController(gateway);
+    addTearDown(controller.shutdown);
+    await controller.initialize();
+    await tester.pumpWidget(
+      GullixApp(
+        controller: controller,
+        loadRelease: () async => const ReleaseInfo('0.0.0'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('设置').first);
+    await tester.pumpAndSettle();
+    final button = find.widgetWithText(TextButton, '解绑 / 切换 Key');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '确认解绑'));
+    await tester.pumpAndSettle();
+
+    expect(gateway.stopCalls, 1);
+    expect(gateway.unbindCalls, 1);
+    expect(gateway.accountActivated, isTrue);
+    expect(find.text('解绑失败'), findsOneWidget);
+    expect(find.textContaining('激活凭据可能已失效'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, '重试'), findsOneWidget);
+
+    gateway.failUnbind = false;
+    await tester.tap(find.widgetWithText(FilledButton, '重试'));
+    await tester.pumpAndSettle();
+    expect(gateway.unbindCalls, 2);
+    expect(gateway.stopCalls, 1);
+    expect(gateway.accountActivated, isFalse);
+    expect(find.text('激活这台 Windows 电脑'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, '取消').last);
+    await tester.pumpAndSettle();
 
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(controller.shutdown);

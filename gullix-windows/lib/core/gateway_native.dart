@@ -297,6 +297,45 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
     _clearAccountPeers();
   }
 
+  @override
+  Future<void> unbindAccount() async {
+    if (!_initialized) throw StateError('请先创建本机身份');
+    if (!activated) throw StateError('当前设备尚未激活');
+    await _serializedAccount(() async {
+      final process = await Process.start(
+        await _binary('gullix-init'),
+        ['--dir', _directory, '--account', 'unbind'],
+        environment: await gulixInitEnvironment(),
+        includeParentEnvironment: true,
+        runInShell: false,
+      );
+      final output = process.stdout.transform(utf8.decoder).join();
+      final errors = process.stderr.transform(utf8.decoder).join();
+      await process.stdin.close();
+      final exit = await process.exitCode;
+      final result = await output;
+      final failure = await errors;
+      if (exit != 0) {
+        throw StateError(
+          failure.trim().isEmpty ? '解绑请求失败，请稍后重试' : failure.trim(),
+        );
+      }
+      var confirmed = false;
+      try {
+        final decoded = jsonDecode(result);
+        confirmed = decoded is Map<String, dynamic> && decoded['success'] == true;
+      } catch (_) {}
+      if (!confirmed) throw StateError('解绑响应无效');
+      // The CLI removes account.json on success; keep the cleanup defensive.
+      final account = File('$_directory/config/account.json');
+      if (await account.exists()) await account.delete();
+      _activated = false;
+      _accountName = '';
+      _accountVerified = false;
+      _clearAccountPeers();
+    });
+  }
+
   Map<String, Map<String, String>> _parseIni(String text) {
     final sections = <String, Map<String, String>>{};
     var section = '';

@@ -1491,6 +1491,29 @@ extension _Pages on _GullixShellState {
               ),
             ),
             const Divider(),
+            if (!kIsWeb && !c.gateway.demo) ...[
+              settingRow(
+                Icons.link_off_rounded,
+                c.tr('解绑当前激活 Key', 'Unbind current activation key'),
+                c.gateway.activated
+                    ? c.tr(
+                        '清除本地 config/account.json 与当前 Key 的绑定；设备身份与本地数据保留，可用新 Key 重新激活',
+                        'Remove the local config/account.json binding; device identity and local data stay so you can activate with a new key',
+                      )
+                    : c.tr(
+                        '当前未激活；激活后可用同一设备公钥切换激活 Key',
+                        'Not activated. After activation you can switch keys with the same device identity',
+                      ),
+                TextButton(
+                  onPressed:
+                      c.busy || !c.gateway.initialized || !c.gateway.activated
+                      ? null
+                      : confirmUnbindAccount,
+                  child: Text(c.tr('解绑 / 切换 Key', 'Unbind / switch key')),
+                ),
+              ),
+              const Divider(),
+            ],
             settingRow(
               Icons.dns_outlined,
               c.tr('账号服务地址', 'Account service address'),

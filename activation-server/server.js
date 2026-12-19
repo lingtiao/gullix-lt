@@ -10,6 +10,7 @@
  *   POST /api/device/challenge        {key, publicKey} 或 {token, publicKey}
  *   POST /api/device/activate         {key, publicKey, name, challengeId, signature}
  *   POST /api/device/validate         {token, publicKey, name, challengeId, signature}
+ *   POST /api/device/unbind           {token, publicKey, challengeId, signature}
  *   POST /api/device/account-peers    {token, publicKey, challengeId, signature}
  *
  * 好友发现与信任请求（设计见 docs/FRIEND_TRUST_DESIGN.md）：
@@ -325,7 +326,7 @@ async function handle(req, res) {
     }
     if (body.token !== undefined) {
       const device = state.devices[body.token];
-      if (!device || device.publicKey !== publicKey) {
+      if (!device || device.publicKey !== publicKey || device.status === 'revoked') {
         return fail(res, '设备激活凭据无效，请重新导入激活 Key', 401);
       }
       return send(res, 200, newChallenge({ publicKey, token: body.token }));
@@ -345,9 +346,13 @@ async function handle(req, res) {
     if (!verifySignature(publicKey, ch.challenge, String(body.signature || ''))) {
       return fail(res, '设备签名校验失败');
     }
+    // Revoked records are audit history only; a device that unbound can be
+    // activated again with the same Key or a different Key.
     let existingToken = null;
     for (const [token, device] of Object.entries(state.devices)) {
-      if (device.publicKey === publicKey) existingToken = token;
+      if (device.publicKey === publicKey && device.status !== 'revoked') {
+        existingToken = token;
+      }
     }
     if (existingToken && state.devices[existingToken].accountKey !== key) {
       return fail(res, '该设备已绑定到其他激活 Key', 409);
@@ -372,7 +377,7 @@ async function handle(req, res) {
     const token = String(body.token || '');
     const publicKey = String(body.publicKey || '').toLowerCase();
     const device = state.devices[token];
-    if (!device || device.publicKey !== publicKey) {
+    if (!device || device.publicKey !== publicKey || device.status === 'revoked') {
       return fail(res, '设备激活凭据无效，请重新导入激活 Key', 401);
     }
     const ch = takeChallenge(String(body.challengeId || ''), { publicKey, token });
@@ -384,6 +389,31 @@ async function handle(req, res) {
     device.lastSeenAt = nowIso();
     saveState();
     return send(res, 200, statusOf(device));
+  }
+
+  if (url.pathname === '/api/device/unbind') {
+    const auth = authenticate(body);
+    if (auth.error) return fail(res, auth.error, auth.code);
+    const publicKey = auth.device.publicKey;
+    const revokedAt = nowIso();
+    for (const device of Object.values(state.devices)) {
+      if (device.publicKey === publicKey && device.status !== 'revoked') {
+        device.status = 'revoked';
+        device.revokedAt = revokedAt;
+      }
+    }
+    for (const request of state.trustRequests) {
+      if (
+        request.status === 'pending' &&
+        (request.fromDeviceKey === publicKey || request.toDeviceKey === publicKey)
+      ) {
+        request.status = 'canceled';
+        request.respondedAt = revokedAt;
+        request.cancelReason = 'device_unbound';
+      }
+    }
+    saveState();
+    return send(res, 200, { success: true, status: 'unbound' });
   }
 
   if (url.pathname === '/api/device/account-peers') {

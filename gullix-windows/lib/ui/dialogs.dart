@@ -288,6 +288,90 @@ extension _Dialogs on _GullixShellState {
     if (yes == true) await perform(action, success: success);
   }
 
+  Future<void> confirmUnbindAccount() async {
+    final running = c.connected || c.gateway.ownsProcess;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(c.tr('解绑当前激活 Key？', 'Unbind current activation key?')),
+        content: SizedBox(
+          width: 460,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                c.tr(
+                  '将解除本机与当前激活 Key 的绑定，并删除本地 config/account.json。解绑后需要用激活 Key 重新激活。',
+                  'This removes the binding between this device and the current activation key and deletes the local config/account.json. You will need to activate again with an activation key.',
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                c.tr(
+                  '设备身份（core.ini）、好友/信任/白名单与本地数据目录会保留；账号服务地址与灯塔设置不会被清空。',
+                  'Device identity (core.ini), friends, trust, whitelist and the local data directory are kept; the account service address and lighthouse settings are not cleared.',
+                ),
+              ),
+              if (running) ...[
+                const SizedBox(height: 10),
+                Text(
+                  c.tr(
+                    '本地核心正在运行，将先停止核心再解绑，避免核心继续使用旧凭据。',
+                    'The local core is running and will be stopped before unbinding so it stops using the old credential.',
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(c.tr('取消', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(c.tr('确认解绑', 'Unbind')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    while (true) {
+      final failure = await c.unbindAccount();
+      if (!mounted) return;
+      if (failure == null) {
+        toast(
+          c.tr(
+            '已解绑当前激活 Key，请导入新的激活 Key',
+            'Activation key unbound. Import a new activation key.',
+          ),
+        );
+        if (mounted) await activateDevice();
+        return;
+      }
+      final retry = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(c.tr('解绑失败', 'Unbind failed')),
+          content: SizedBox(width: 430, child: SelectableText(failure)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(c.tr('取消', 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(c.tr('重试', 'Retry')),
+            ),
+          ],
+        ),
+      );
+      if (retry != true || !mounted) return;
+    }
+  }
+
   Future<void> confirmStop() => confirmAction(
     c.tr('停止本地核心？', 'Stop the local core?'),
     c.tr(

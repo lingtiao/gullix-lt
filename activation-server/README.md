@@ -41,9 +41,29 @@ node server.js
 | `POST /api/device/challenge` | `{key, publicKey}` 或 `{token, publicKey}` | `{challengeId, challenge}` |
 | `POST /api/device/activate` | `{key, publicKey, name, challengeId, signature}` | Status + `token` |
 | `POST /api/device/validate` | `{token, publicKey, name, challengeId, signature}` | Status |
+| `POST /api/device/unbind` | 设备证明 | 解除当前设备绑定：`{success: true, status: "unbound"}` |
 | `POST /api/device/account-peers` | 设备证明 | 同账号设备 `{pubkey: name}` |
 
 任何形如 `GX1-<64位十六进制>` 的 Key 都可用于激活，同一 Key 的设备属于同一账号；同 Key 设备通过 `account-peers` 自动互信。
+
+### 设备解绑 / 切换激活 Key
+
+`POST /api/device/unbind` 请求体为现有设备证明字段 `{token, publicKey, challengeId, signature}`（挑战一次性消费）。
+
+成功响应：
+
+```json
+{ "success": true, "status": "unbound" }
+```
+
+行为：
+
+- 校验设备签名；无效 token/已吊销 token 返回 401，签名或挑战无效返回 400。
+- 将该 `publicKey` 对应记录（含当前 token）标记为 `status: "revoked"` 并写入 `revokedAt`（保留审计记录），旧 token 之后调用 `/api/device/challenge`、`/api/device/validate`、`account-peers`、好友/信任等接口均返回 401。
+- 与该设备相关且仍为 `pending` 的信任请求标记为 `canceled`（`respondedAt` 记录时间，`cancelReason: "device_unbound"`）；已建立的好友关系、待处理好友申请、分享码与拉黑记录为账号级/保留，不随设备解绑删除。
+- 解绑后 `account-peers` 与 `friend/devices` 不再返回该设备（`devicesOfAccount` 只包含非 `revoked` 设备）。
+- `POST /api/device/activate` 查找已有设备绑定时忽略 `revoked` 记录：同一设备公钥解绑后可用相同或不同的激活 Key 重新激活并生成新 token；未解绑时直接换绑其它 Key 仍返回 409。
+- 客户端 `gullix-init --dir <目录> --account unbind` 调用该接口，成功后删除本地 `config/account.json`；网络/服务端失败时保留本地凭据。
 
 ## 好友
 
@@ -88,13 +108,13 @@ node server.js
 node test.js
 ```
 
-测试覆盖：同账号设备列表、非法签名、好友申请与确认、好友设备列表、一次性分享码、在线/离线信任请求、非好友请求拒绝、拉黑、解除好友。
+测试覆盖：同账号设备列表、非法签名、好友申请与确认、好友设备列表、一次性分享码、在线/离线信任请求、非好友请求拒绝、拉黑、解除好友、设备解绑/旧 token 失效/待处理信任请求取消/解绑后用相同或新 Key 重新激活。
 
 ## 状态文件
 
 ```json
 {
-  "devices": { "<token>": { "publicKey": "...", "name": "...", "accountKey": "...", "lastSeenAt": "..." } },
+  "devices": { "<token>": { "publicKey": "...", "name": "...", "accountKey": "...", "lastSeenAt": "...", "status": "active | revoked", "revokedAt": "..." } },
   "friendRequests": [],
   "friendships": [],
   "shareCodes": {},

@@ -86,6 +86,10 @@ class DemoGateway implements CoreGateway {
   @override
   Future<void> activate(String key) async {}
   @override
+  Future<void> unbindAccount() async {
+    throw UnsupportedError('演示模式不支持解绑激活 Key');
+  }
+  @override
   bool get ownsProcess => true;
   @override
   bool get coreAutoStartSupported => false;

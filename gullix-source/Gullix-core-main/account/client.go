@@ -29,6 +29,12 @@ type Status struct {
 	PublicKey   string `json:"publicKey"`
 	ActivatedAt string `json:"activatedAt"`
 }
+
+// UnbindResult is returned by POST /api/device/unbind.
+type UnbindResult struct {
+	Success bool   `json:"success"`
+	Status  string `json:"status"`
+}
 type credential struct {
 	Status
 	Token string `json:"token"`
@@ -205,6 +211,28 @@ func (c *Client) Check(ctx context.Context, dir string) (*Status, error) {
 		if err = devicename.Save(dir, result.Name); err != nil {
 			return nil, fmt.Errorf("设备名称保存失败: %w", err)
 		}
+	}
+	return &result, nil
+}
+
+// Unbind removes the current device binding on the account service and deletes
+// the local account credential so the same device identity can be activated by
+// a new activation Key. A server or network failure leaves account.json intact.
+func (c *Client) Unbind(ctx context.Context, dir string) (*UnbindResult, error) {
+	proof, err := c.validationProof(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	var result UnbindResult
+	if err := c.post(ctx, "/api/device/unbind", proof, &result); err != nil {
+		return nil, err
+	}
+	if !result.Success || result.Status != "unbound" {
+		return nil, errors.New("设备解绑响应无效")
+	}
+	path := filepath.Join(dir, "config", "account.json")
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("解绑成功，但删除本地激活凭据失败: %w", err)
 	}
 	return &result, nil
 }

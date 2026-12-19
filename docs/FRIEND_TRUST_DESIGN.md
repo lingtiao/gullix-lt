@@ -182,7 +182,10 @@
 | `POST /api/device/challenge` | 获取挑战（激活 Key 或设备 token） |
 | `POST /api/device/activate` | 激活设备并返回 token |
 | `POST /api/device/validate` | 校验设备状态 |
+| `POST /api/device/unbind` | 解除当前设备与激活 Key 的绑定（设备记录标记 `revoked` + `revokedAt`，旧 token 失效；见 7.5） |
 | `POST /api/device/account-peers` | 同账号设备列表（同 Key 自动白名单来源） |
+
+> 设备解绑/切换 Key：`/api/device/unbind` 使用与其他设备接口相同的四字段设备证明。成功后该设备所有有效 token 标记 `status: "revoked"` 并记录 `revokedAt`（审计保留），相关 `pending` 信任请求标记 `canceled`；`account-peers` 与 `friend/devices` 不再返回该设备，旧 token 的 challenge/validate/好友/信任请求后续均返回 401。`/api/device/activate` 在查找已有设备绑定时忽略 `revoked` 记录，因此同一设备公钥可用相同或新激活 Key 重新激活；未解绑时直接换绑其它 Key 仍返回 409。账号级好友关系、待处理好友申请、分享码与拉黑记录保留。客户端通过 `gullix-init --account unbind` 调用，成功后删除本地 `config/account.json`，失败不删除本地凭据。
 
 ### 7.2 好友接口（新增）
 
@@ -363,7 +366,7 @@ MVP 可继续使用 JSON 文件 + 原子重命名，但建议直接使用 SQLite
 - 好友/分享只暴露设备名称、公钥、最后在线时间；不暴露 token、PassKey、设备地址、订阅服务内容。
 - 好友申请/信任请求需要目标明确确认；拒绝不泄漏更多信息。
 - 限流、审计：记录关键操作（好友申请、同意、信任、拉黑、撤销）日志，保留时间可配置。
-- 设备解绑/吊销后：token 失效，后续认证失败；好友可见列表移除该设备；已有连接需手动断开（后续可加撤销即断开）。
+- 设备解绑/吊销（`/api/device/unbind`）后：该设备 token 记录标记 `revoked` + `revokedAt`，旧 token 的 challenge/validate/好友/信任接口后续均返回 401；待处理信任请求标记 `canceled`；`account-peers` 与好友设备可见列表移除该设备；同一设备公钥可用相同或新激活 Key 重新激活。账号级好友关系/分享码/黑名单保留；已有连接需手动断开（后续可加撤销即断开）。
 - 服务端故障不影响已建立的节点连接与白名单；仅影响好友发现、激活校验和待处理请求同步。
 
 ---

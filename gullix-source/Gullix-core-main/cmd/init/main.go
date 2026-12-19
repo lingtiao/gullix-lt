@@ -16,7 +16,7 @@ import (
 func main() {
 	dir := flag.String("dir", "", "application data directory")
 	name := flag.String("name", "我的电脑", "device name")
-	action := flag.String("account", "", "activate (key on stdin), check, peers, or friend/share/trust actions (JSON on stdin)")
+	action := flag.String("account", "", "activate (key on stdin), check, peers, unbind, or friend/share/trust actions (JSON on stdin)")
 	flag.Parse()
 	deviceActions := map[string]string{
 		"friend-request":  "/api/friend/request",
@@ -57,6 +57,10 @@ func main() {
 			case "peers":
 				ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 				result, err = client.Peers(ctx, *dir)
+				cancel()
+			case "unbind":
+				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				result, err = client.Unbind(ctx, *dir)
 				cancel()
 			default:
 				if path, ok := deviceActions[*action]; ok {

@@ -198,6 +198,129 @@ async function main() {
     r = await call(a1, tokenA1, '/api/friend/list');
     assert.deepStrictEqual(r.json.friends, []);
 
+    // ---------------- 设备解绑 / 切换激活 Key ----------------
+    const keyU1 = randomKey();
+    const keyU2 = randomKey();
+    const ux1 = makeDevice();
+    const ux2 = makeDevice();
+    const ux3 = makeDevice();
+    const uy1 = makeDevice();
+    const tokenX1 = await activate(keyU1, ux1, 'UX1');
+    const tokenX2 = await activate(keyU1, ux2, 'UX2');
+    const tokenY1 = await activate(keyU2, uy1, 'UY1');
+
+    // 未解绑直接换 Key 仍返回 409
+    let reactivate = await post('/api/device/challenge', { key: keyU2, publicKey: ux1.pubHex });
+    assert.strictEqual(reactivate.status, 200, JSON.stringify(reactivate));
+    r = await post('/api/device/activate', {
+      key: keyU2,
+      publicKey: ux1.pubHex,
+      name: 'UX1',
+      challengeId: reactivate.json.challengeId,
+      signature: sign(ux1, reactivate.json.challenge),
+    });
+    assert.strictEqual(r.status, 409, JSON.stringify(r));
+
+    // 建立账号 U1 与 U2 的好友关系
+    r = await call(ux2, tokenX2, '/api/friend/request', { targetKey: keyU2 });
+    assert.strictEqual(r.status, 200, JSON.stringify(r));
+    const uxFriendReqId = r.json.requestId;
+    r = await call(uy1, tokenY1, '/api/friend/respond', { requestId: uxFriendReqId, accept: true });
+    assert.strictEqual(r.json.status, 'accepted', JSON.stringify(r));
+    r = await call(ux2, tokenX2, '/api/friend/list');
+    assert.strictEqual(r.json.friends.length, 1);
+    const friendY = r.json.friends[0];
+
+    // 解绑前：同账号 peers 和好友设备列表都包含 UX1
+    r = await call(ux2, tokenX2, '/api/device/account-peers');
+    assert.deepStrictEqual(r.json, { [ux1.pubHex]: 'UX1' });
+    r = await call(uy1, tokenY1, '/api/friend/devices', { friendId: friendY.friendId });
+    assert.ok(r.json.devices.some((d) => d.publicKey === ux1.pubHex), JSON.stringify(r.json));
+    assert.ok(r.json.devices.some((d) => d.publicKey === ux2.pubHex), JSON.stringify(r.json));
+
+    // 两个方向的待处理信任请求都涉及 UX1
+    r = await call(ux1, tokenX1, '/api/trust/request', { targetPublicKey: uy1.pubHex, note: 'from UX1' });
+    assert.strictEqual(r.status, 200, JSON.stringify(r));
+    const trustFromX1 = r.json.requestId;
+    r = await call(uy1, tokenY1, '/api/trust/request', { targetPublicKey: ux1.pubHex, note: 'to UX1' });
+    assert.strictEqual(r.status, 200, JSON.stringify(r));
+    const trustToX1 = r.json.requestId;
+
+    // 预签发旧 token 的设备证明（用于解绑后验证旧 token 被拒绝）
+    const staleValidateProof = await proof(ux1, tokenX1);
+    const stalePeersProof = await proof(ux1, tokenX1);
+    const staleFriendProof = await proof(ux1, tokenX1);
+    const staleTrustProof = await proof(ux1, tokenX1);
+
+    // 无效签名解绑被拒绝，且不影响现有 token
+    const badChallenge = await post('/api/device/challenge', { token: tokenX1, publicKey: ux1.pubHex });
+    assert.strictEqual(badChallenge.status, 200, JSON.stringify(badChallenge));
+    r = await post('/api/device/unbind', {
+      token: tokenX1,
+      publicKey: ux1.pubHex,
+      challengeId: badChallenge.json.challengeId,
+      signature: sign(uy1, badChallenge.json.challenge),
+    });
+    assert.strictEqual(r.status, 400, JSON.stringify(r));
+    r = await call(ux1, tokenX1, '/api/device/account-peers');
+    assert.strictEqual(r.status, 200, JSON.stringify(r));
+
+    // 正确解绑
+    r = await call(ux1, tokenX1, '/api/device/unbind');
+    assert.strictEqual(r.status, 200, JSON.stringify(r));
+    assert.deepStrictEqual(r.json, { success: true, status: 'unbound' });
+
+    // 旧 token 认证全部返回 401
+    r = await post('/api/device/challenge', { token: tokenX1, publicKey: ux1.pubHex });
+    assert.strictEqual(r.status, 401, JSON.stringify(r));
+    for (const [pathname, proofBody] of [
+      ['/api/device/validate', staleValidateProof],
+      ['/api/device/account-peers', stalePeersProof],
+      ['/api/friend/list', staleFriendProof],
+      ['/api/trust/pending', staleTrustProof],
+    ]) {
+      r = await post(pathname, { ...proofBody, name: 'UX1' });
+      assert.strictEqual(r.status, 401, pathname + ': ' + JSON.stringify(r));
+    }
+
+    // 解绑后 account-peers / friend/devices 不再包含该设备
+    r = await call(ux2, tokenX2, '/api/device/account-peers');
+    assert.deepStrictEqual(r.json, {});
+    r = await call(uy1, tokenY1, '/api/friend/devices', { friendId: friendY.friendId });
+    assert.deepStrictEqual(r.json.devices.map((d) => d.publicKey), [ux2.pubHex]);
+
+    // 待处理信任请求被取消为 canceled：不能再响应，发出方查询状态为 canceled
+    r = await call(uy1, tokenY1, '/api/trust/respond', { requestId: trustFromX1, decision: 'accept' });
+    assert.strictEqual(r.status, 400, JSON.stringify(r));
+    assert.ok(String(r.json.error || '').includes('canceled'), JSON.stringify(r));
+    r = await call(uy1, tokenY1, '/api/trust/outgoing');
+    const canceledOutgoing = r.json.outgoing.find((o) => o.requestId === trustToX1);
+    assert.ok(canceledOutgoing && canceledOutgoing.status === 'canceled', JSON.stringify(r.json));
+
+    // 账号级好友关系保留（U1 仍有其他设备 UX2）
+    r = await call(ux2, tokenX2, '/api/friend/list');
+    assert.strictEqual(r.json.friends.length, 1);
+    r = await call(uy1, tokenY1, '/api/friend/list');
+    assert.strictEqual(r.json.friends.length, 1);
+
+    // 解绑后可用新 Key 重新激活同一设备公钥
+    const tokenX1NewKey = await activate(keyU2, ux1, 'UX1-Key2');
+    assert.notStrictEqual(tokenX1NewKey, tokenX1);
+    r = await call(ux1, tokenX1NewKey, '/api/device/account-peers');
+    assert.strictEqual(r.status, 200, JSON.stringify(r));
+    assert.deepStrictEqual(r.json, { [uy1.pubHex]: 'UY1' });
+    r = await post('/api/device/challenge', { token: tokenX1, publicKey: ux1.pubHex });
+    assert.strictEqual(r.status, 401, JSON.stringify(r));
+
+    // 解绑后也可用同一 Key 重新激活同一设备公钥
+    const tokenX3 = await activate(keyU1, ux3, 'UX3');
+    r = await call(ux3, tokenX3, '/api/device/unbind');
+    assert.strictEqual(r.status, 200, JSON.stringify(r));
+    const tokenX3Again = await activate(keyU1, ux3, 'UX3-Again');
+    assert.ok(tokenX3Again && tokenX3Again !== tokenX3);
+    r = await call(ux3, tokenX3Again, '/api/device/account-peers');
+    assert.strictEqual(r.status, 200, JSON.stringify(r));
+
     console.log('ALL TESTS PASSED');
   } finally {
     child.kill();

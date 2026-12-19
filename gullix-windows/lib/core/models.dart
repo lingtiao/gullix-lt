@@ -372,6 +372,7 @@ abstract class CoreGateway {
   Map<String, String> get accountPeers;
   Future<bool> refreshAccountPeers();
   Future<void> activate(String key);
+  Future<void> unbindAccount();
   bool get ownsProcess;
   bool get coreAutoStartSupported;
   bool get coreStartedBySystem;

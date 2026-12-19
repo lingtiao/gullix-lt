@@ -705,6 +705,67 @@ class AppController extends ChangeNotifier {
     await _prefs?.setBool('coreAutoStart', value);
   }
 
+  Future<String?> unbindAccount() async {
+    if (busy) {
+      return tr('另一个操作正在进行，请稍候', 'Another operation is in progress');
+    }
+    busy = true;
+    if (!_disposed) notifyListeners();
+    String? failure;
+    try {
+      if (connected || gateway.ownsProcess) {
+        await gateway.stop();
+      }
+      await gateway.unbindAccount();
+      friendRequests = const [];
+      pendingTrustRequests = const [];
+      outgoingTrustRequests = const [];
+      friends = const [];
+      friendDevices = const {};
+      _connections = const [];
+      _autoTrustedRequests.clear();
+      _autoConnectAttempts.clear();
+      addActivity(
+        tr(
+          '已解绑当前激活 Key，请导入新的激活 Key',
+          'Activation key unbound. Import a new activation key.',
+        ),
+      );
+    } catch (e, stack) {
+      failure = _unbindFailure(e);
+      addActivity(failure, error: true);
+      if (e is Error && e is! StateError) {
+        diagnostics?.record(
+          DiagnosticCode.operationFailure,
+          error: e,
+          stack: stack,
+        );
+      }
+    } finally {
+      busy = false;
+      await refresh();
+      if (!_disposed) notifyListeners();
+    }
+    return failure;
+  }
+
+  String _unbindFailure(Object error) {
+    final detail = readableError(error);
+    final lower = detail.toLowerCase();
+    if (detail.contains('凭据无效') ||
+        detail.contains('尚未激活') ||
+        detail.contains('签名') ||
+        detail.contains('挑战') ||
+        lower.contains('unauthenticated') ||
+        lower.contains('401')) {
+      return tr(
+        '解绑失败：激活凭据可能已失效，或该设备已在别处解绑（$detail）。请重试，或直接导入新的激活 Key。',
+        'Unbind failed: the activation credential may be invalid or the device was already unbound elsewhere ($detail). Retry or import a new activation key.',
+      );
+    }
+    return tr('解绑失败：$detail', 'Unbind failed: $detail');
+  }
+
   Future<void> chooseExisting() async {
     await gateway.chooseExisting();
     try {
