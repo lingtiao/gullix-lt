@@ -310,15 +310,16 @@ void main() {
       launcherPath: r'C:\Program Files\Gullix\gullix_core_startup.exe',
       supported: true,
       schtasksPath: 'schtasks.exe',
+      powershellPath: 'powershell.exe',
       run: (executable, arguments) async {
         calls.add((executable, List.of(arguments)));
         return processResult(0, 'SUCCESS');
       },
     );
     await registrar.setEnabled(true);
-    expect(calls, hasLength(1));
-    expect(calls.single.$1, 'schtasks.exe');
-    expect(calls.single.$2, [
+    expect(calls, hasLength(2));
+    expect(calls.first.$1, 'schtasks.exe');
+    expect(calls.first.$2, [
       '/Create',
       '/TN',
       'Gullix Core',
@@ -330,6 +331,15 @@ void main() {
       '/RL',
       'HIGHEST',
       '/F',
+    ]);
+    expect(calls.last.$1, 'powershell.exe');
+    expect(calls.last.$2, [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      "Set-ScheduledTask -TaskName 'Gullix Core' -Settings "
+          '(New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries '
+          '-DontStopIfGoingOnBatteries) | Out-Null',
     ]);
   });
 
