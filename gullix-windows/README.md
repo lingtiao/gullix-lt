@@ -54,10 +54,40 @@ flutter run -d windows
 
 ```powershell
 flutter analyze
-flutter test
+flutter test --no-pub
 .\scripts\verify-integration.ps1
 .\scripts\build-windows.ps1
 ```
+
+### Windows 正式安装程序（Inno Setup）
+
+`build-windows.ps1` 默认会构建核心（需要 Go）、运行 Flutter 静态检查与测试、构建 Release、打包 zip 并调用 `build-installer.ps1` 生成安装程序。Inno Setup 7（CI 固定 7.1.1）或 6.7+ 均可；`ISCC.exe` 未通过 `-InstallerCompiler` 指定时，会从 PATH、`D:\software\Inno Setup 7|6`、Program Files、`%LOCALAPPDATA%` 与卸载注册表项自动查找（优先 7，其次 6.7+）。
+
+```powershell
+# 从源码完整构建（核心、Flutter、zip、安装程序）
+.\scripts\build-windows.ps1 -Flutter 'D:\software\flutter\bin\flutter.bat' -InstallerCompiler 'D:\software\Inno Setup 6\ISCC.exe'
+
+# 本机没有 Go 时复用 runtime\gullix-core.exe 与 runtime\gullix-init.exe
+.\scripts\build-windows.ps1 -SkipCoreBuild -Flutter 'D:\software\flutter\bin\flutter.bat'
+
+# 使用 BHF-b 交叉编译或其它已有核心/初始化器目录
+.\scripts\build-windows.ps1 -SkipCoreBuild -RuntimeDir 'D:\path\to\runtime' -Flutter 'D:\software\flutter\bin\flutter.bat'
+
+# Release 已由 flutter build windows --release --no-pub 生成时，只整理运行库/Wintun/许可证、校验、打包并编译安装程序
+.\scripts\build-windows.ps1 -ReuseRelease
+
+# 仅从已有 Release 编译安装程序（版本自动读取 pubspec.yaml）
+.\scripts\build-installer.ps1 -InstallerCompiler 'D:\software\Inno Setup 6\ISCC.exe'
+```
+
+默认输出到 `dist`（构建产物不提交仓库）：
+
+- `Gullix-Windows-amd64-Setup.exe`：CI 与发布流程使用的规范名；
+- `Gullix-26.3.0-windows-amd64-Setup.exe`：带当前 `pubspec.yaml` 版本的副本（`26.3.0` 随版本变化）；
+- `Gullix-26.3.0-windows-amd64.zip`：便携包；
+- `Gullix-Windows-Setup.exe`：amd64 兼容别名副本。
+
+安装脚本固定 AppId（升级沿用已有安装目录，默认 `C:\Program Files\Gullix`），开始菜单快捷方式、可选桌面快捷方式、卸载入口与静默参数沿用现有行为：`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-`。打包前会校验必备文件（`gullix_desktop.exe`、`gullix_startup.exe`、`gullix_core_startup.exe`、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`WINTUN-LICENSE.txt`、`data\icudtl.dat`、`data\app.so`、`runtime\gullix-core.exe`、`runtime\gullix-init.exe`、`runtime\wintun.dll`）和 PE 架构，并拒绝 `.pdb`、`.log`、`.zip`、`.bak`、`.key`、`.pem`、`.env`、`.db` 等不应分发文件。
 
 集成测试使用本机两套临时身份与两个实际核心进程，测试证书校验、订阅鉴权、相互信任、设备连接、远端服务发现、TCP/UDP 实际数据往返、端口占用拒绝、名称持久化与 CloseCore 进程退出。不连接外部信令服务器，不触发 TUN 或 hosts/路由变更。
 

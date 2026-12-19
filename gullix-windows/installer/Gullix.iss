@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.5.0"
+  #define AppVersion "26.3.0"
 #endif
 #ifndef AppArchitecture
   #define AppArchitecture "amd64"
@@ -11,12 +11,18 @@
   #define OutputRoot "..\dist"
 #endif
 [Setup]
+; SetupArchitecture is supported by Inno Setup 7; Inno Setup 6 builds use its standard loader.
+#if VER >= EncodeVer(7, 0, 0)
 SetupArchitecture=x64
+#endif
 AppId={{B8C34FA9-4E29-4F68-A979-EE813B3A1977}
 AppName=Gullix
 AppVersion={#AppVersion}
+UninstallDisplayName=Gullix {#AppVersion}
 AppPublisher=Gullix
 AppPublisherURL=https://2t2t.top
+VersionInfoVersion={#AppVersion}.0
+VersionInfoProductVersion={#AppVersion}
 DefaultDirName={autopf}\Gullix
 DefaultGroupName=Gullix
 DisableProgramGroupPage=yes
@@ -24,7 +30,7 @@ PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog
 UsePreviousPrivileges=yes
 UsePreviousAppDir=yes
-#if AppArchitecture == "arm64"
+#if "{#AppArchitecture}" == "arm64"
 ArchitecturesAllowed=arm64
 ArchitecturesInstallIn64BitMode=arm64
 #else
@@ -47,7 +53,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
 [Files]
-Source: "{#ReleaseRoot}\*"; DestDir: "{app}"; Excludes: "*.pdb,*.ilk,*.lib,*.exp"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#ReleaseRoot}\*"; DestDir: "{app}"; Excludes: "*.pdb,*.ilk,*.lib,*.exp,*.log,*.zip,*.7z,*.rar,*.bak,*.old,*.tmp,*.key,*.pem,*.pfx,*.p12,*.env,*.secret,*.token,*.db,*.sqlite,*.sqlite3,Thumbs.db,.DS_Store"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
 Name: "{group}\Gullix"; Filename: "{app}\gullix_desktop.exe"
 Name: "{autodesktop}\Gullix"; Filename: "{app}\gullix_desktop.exe"; Tasks: desktopicon

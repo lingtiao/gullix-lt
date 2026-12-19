@@ -69,8 +69,9 @@ seven days. Stage the release on the download server after verification.
 Local Windows builds use `gullix-windows/scripts/build-windows.ps1` with
 `-Architecture amd64` or `arm64`. Use `build-release-ascii.ps1` when the source
 path contains non-ASCII characters. Go 1.27, Flutter 3.47.6, Visual Studio C++
-tools and Inno Setup 7 are required. Pass the ISCC.exe path with
-`-InstallerCompiler`. ARM64 requires the corresponding VS tools.
+tools and Inno Setup 6.7+ or 7 are required (CI pins 7.1.1). Pass the
+ISCC.exe path with `-InstallerCompiler` when it is not auto-detected. ARM64
+requires the corresponding VS tools.
 Both Windows bundles include the official Wintun driver matching their CPU,
 with a pinned archive SHA-256 and the driver license.
 
