@@ -9,6 +9,8 @@ extension _FriendDialogs on _GullixShellState {
         onMessage: (message, {error = false}) => toast(message, error: error),
       ),
     );
+    if (!mounted) return;
+    unawaited(c.pollFriends());
   }
 }
 
@@ -27,24 +29,28 @@ class _FriendManagerDialog extends StatefulWidget {
 class _FriendManagerDialogState extends State<_FriendManagerDialog> {
   final _targetKey = TextEditingController();
   final _joinCode = TextEditingController();
-  List<Friend> _friends = const [];
-  List<FriendRequestItem> _requests = const [];
   List<ShareCodeInfo> _shares = const [];
-  Map<String, List<FriendDevice>> _friendDevices = const {};
-  List<TrustRequestItem> _pending = const [];
-  List<TrustRequestItem> _outgoing = const [];
   CreatedShareCode? _created;
   bool _loading = true, _busy = false, _singleUse = false;
   String? _error;
 
+  AppController get _c => widget.controller;
+  String _t(String zh, String en) => _c.tr(zh, en);
+
   @override
   void initState() {
     super.initState();
+    _c.addListener(_onControllerChanged);
     _load();
+  }
+
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _c.removeListener(_onControllerChanged);
     _targetKey.dispose();
     _joinCode.dispose();
     super.dispose();
@@ -59,7 +65,7 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
   Future<void> _load() async {
     if (mounted) setState(() => _loading = true);
     try {
-      final gateway = widget.controller.gateway;
+      final gateway = _c.gateway;
       final results = await Future.wait<Object>([
         gateway.friendList(),
         gateway.friendRequests(),
@@ -77,13 +83,15 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
         }
       }
       if (!mounted) return;
+      _c.applySocialState(
+        requests: results[1] as List<FriendRequestItem>,
+        pending: results[3] as List<TrustRequestItem>,
+        outgoing: results[4] as List<TrustRequestItem>,
+        nextFriends: friends,
+        devices: devices,
+      );
       setState(() {
-        _friends = friends;
-        _requests = results[1] as List<FriendRequestItem>;
         _shares = results[2] as List<ShareCodeInfo>;
-        _pending = results[3] as List<TrustRequestItem>;
-        _outgoing = results[4] as List<TrustRequestItem>;
-        _friendDevices = devices;
         _error = null;
         _loading = false;
       });
@@ -139,20 +147,32 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
   );
 
   String _trustStatus(String status) => switch (status) {
-    'pending' => '等待对方处理',
-    'accepted' => '已同意',
-    'accepted_once' => '已同意一次',
-    'rejected' => '已拒绝',
-    'blocked' => '已拉黑',
-    'expired' => '已过期',
-    'canceled' => '已取消',
+    'pending' => _t('等待对方处理', 'Awaiting response'),
+    'accepted' => _t('已同意', 'Accepted'),
+    'accepted_once' => _t('已同意一次', 'Accepted once'),
+    'rejected' => _t('已拒绝', 'Rejected'),
+    'blocked' => _t('已拉黑', 'Blocked'),
+    'expired' => _t('已过期', 'Expired'),
+    'canceled' => _t('已取消', 'Canceled'),
     _ => status,
   };
 
   @override
   Widget build(BuildContext context) {
+    final requests = _c.friendRequests;
+    final friends = _c.friends;
+    final pending = _c.pendingTrustRequests;
+    final outgoing = _c.outgoingTrustRequests;
+    final friendDevices = _c.friendDevices;
+    final incoming = requests
+        .where(
+          (r) =>
+              r.direction == 'incoming' &&
+              (r.status.isEmpty || r.status == 'pending'),
+        )
+        .toList();
     return AlertDialog(
-      title: const Text('好友与信任'),
+      title: Text(_t('好友与信任', 'Friends & trust')),
       content: SizedBox(
         width: 640,
         height: 620,
@@ -164,21 +184,24 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
                       child: SelectableText(
-                        '读取失败：$_error',
+                        _t('读取失败：$_error', 'Load failed: $_error'),
                         style: const TextStyle(color: Colors.redAccent, fontSize: 12),
                       ),
                     ),
                   _header(
-                    '添加好友',
-                    subtitle: '输入对方的激活 Key 发起好友申请；对方同意后双方才能看到彼此的设备。也可以使用对方生成的分享码直接成为好友。',
+                    _t('添加好友', 'Add a friend'),
+                    subtitle: _t(
+                      '输入对方的激活 Key 发起好友申请；对方同意后双方才能看到彼此的设备。也可以使用对方生成的分享码直接成为好友。',
+                      'Send a friend request with the other account’s activation key. Once accepted, both sides can see each other’s devices. You can also join with a share code.',
+                    ),
                   ),
                   Row(
                     children: [
                       Expanded(
                         child: TextField(
                           controller: _targetKey,
-                          decoration: const InputDecoration(
-                            labelText: '对方激活 Key（GX1-...）',
+                          decoration: InputDecoration(
+                            labelText: _t('对方激活 Key（GX1-...）', 'Other account’s activation key (GX1-...)'),
                             isDense: true,
                           ),
                         ),
@@ -188,10 +211,10 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
                         onPressed: _busy
                             ? null
                             : () => _run(
-                                () => widget.controller.gateway.requestFriend(_targetKey.text),
-                                success: '好友申请已发送',
+                                () => _c.gateway.requestFriend(_targetKey.text),
+                                success: _t('好友申请已发送', 'Friend request sent'),
                               ),
-                        child: const Text('发送申请'),
+                        child: Text(_t('发送申请', 'Send request')),
                       ),
                     ],
                   ),
@@ -201,8 +224,8 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
                       Expanded(
                         child: TextField(
                           controller: _joinCode,
-                          decoration: const InputDecoration(
-                            labelText: '分享码（GS1-...）',
+                          decoration: InputDecoration(
+                            labelText: _t('分享码（GS1-...）', 'Share code (GS1-...)'),
                             isDense: true,
                           ),
                         ),
@@ -212,24 +235,24 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
                         onPressed: _busy
                             ? null
                             : () => _run(
-                                () => widget.controller.gateway.joinShareCode(_joinCode.text),
-                                success: '已通过分享码添加好友',
+                                () => _c.gateway.joinShareCode(_joinCode.text),
+                                success: _t('已通过分享码添加好友', 'Friend added with the share code'),
                               ),
-                        child: const Text('加入'),
+                        child: Text(_t('加入', 'Join')),
                       ),
                     ],
                   ),
-                  if (_requests.any((r) => r.direction == 'incoming' && r.status == 'pending')) ...[
-                    _header('收到的好友申请'),
-                    for (final request in _requests.where(
-                      (r) => r.direction == 'incoming' && r.status == 'pending',
-                    ))
+                  if (incoming.isNotEmpty) ...[
+                    _header(
+                      _t('收到的好友申请（${incoming.length}）', 'Incoming friend requests (${incoming.length})'),
+                    ),
+                    for (final request in incoming)
                       ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
                         title: Text(request.username.isEmpty ? _short(request.fromDevicePublicKey) : request.username),
                         subtitle: Text(
-                          '${request.fromDeviceName.isEmpty ? '未知设备' : request.fromDeviceName} · ${_short(request.fromDevicePublicKey)}',
+                          '${request.fromDeviceName.isEmpty ? _t('未知设备', 'Unknown device') : request.fromDeviceName} · ${_short(request.fromDevicePublicKey)}',
                         ),
                         trailing: Wrap(
                           spacing: 4,
@@ -238,35 +261,44 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
                               onPressed: _busy
                                   ? null
                                   : () => _run(
-                                      () => widget.controller.gateway.respondFriendRequest(
+                                      () => _c.gateway.respondFriendRequest(
                                         request.requestId,
                                         accept: true,
                                       ),
-                                      success: '已同意好友申请',
+                                      success: _t('已同意好友申请', 'Friend request accepted'),
                                     ),
-                              child: const Text('同意'),
+                              child: Text(_t('同意', 'Accept')),
                             ),
                             TextButton(
                               onPressed: _busy
                                   ? null
                                   : () => _run(
-                                      () => widget.controller.gateway.respondFriendRequest(
+                                      () => _c.gateway.respondFriendRequest(
                                         request.requestId,
                                         accept: false,
                                       ),
-                                      success: '已拒绝好友申请',
+                                      success: _t('已拒绝好友申请', 'Friend request declined'),
                                     ),
-                              child: const Text('拒绝'),
+                              child: Text(_t('拒绝', 'Decline')),
                             ),
                           ],
                         ),
                       ),
                   ],
-                  _header('待处理的信任请求', subtitle: '离线期间收到的请求保存在账号服务中，上线后在这里处理。'),
-                  if (_pending.isEmpty)
-                    const Text('暂无待处理的信任请求', style: TextStyle(fontSize: 12, color: Colors.grey))
+                  _header(
+                    _t('待处理的信任请求', 'Pending trust requests'),
+                    subtitle: _t(
+                      '离线期间收到的请求保存在账号服务中，上线后在这里处理。',
+                      'Requests received while offline are kept by the account service and appear here when you are back online.',
+                    ),
+                  ),
+                  if (pending.isEmpty)
+                    Text(
+                      _t('暂无待处理的信任请求', 'No pending trust requests'),
+                      style: const TextStyle(fontSize: 12, color: Colors.grey),
+                    )
                   else
-                    for (final request in _pending)
+                    for (final request in pending)
                       Card(
                         margin: const EdgeInsets.only(bottom: 8),
                         child: Padding(
@@ -275,7 +307,7 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '${request.fromDeviceName.isEmpty ? '未知设备' : request.fromDeviceName}'
+                                '${request.fromDeviceName.isEmpty ? _t('未知设备', 'Unknown device') : request.fromDeviceName}'
                                 '${request.fromUsername.isEmpty ? '' : '（${request.fromUsername}）'}',
                                 style: const TextStyle(fontWeight: FontWeight.w600),
                               ),
@@ -284,7 +316,10 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
                               if (request.note.isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 4),
-                                  child: Text('备注：${request.note}', style: const TextStyle(fontSize: 12)),
+                                  child: Text(
+                                    _t('备注：${request.note}', 'Note: ${request.note}'),
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
                                 ),
                               const SizedBox(height: 6),
                               Wrap(
@@ -294,57 +329,57 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
                                     onPressed: _busy
                                         ? null
                                         : () => _run(() async {
-                                            await widget.controller.gateway.respondTrustRequest(
+                                            await _c.gateway.respondTrustRequest(
                                               request.requestId,
                                               'accept',
                                             );
-                                            await widget.controller.gateway.trust(
+                                            await _c.gateway.trust(
                                               request.fromDeviceKey,
                                               request.fromDeviceName,
                                             );
                                             unawaited(
-                                              widget.controller.gateway
+                                              _c.gateway
                                                   .connectKey(request.fromDeviceKey)
                                                   .catchError((_) {}),
                                             );
-                                          }, success: '已信任该设备'),
-                                    child: const Text('接受并信任'),
+                                          }, success: _t('已信任该设备', 'Device trusted')),
+                                    child: Text(_t('接受并信任', 'Accept and trust')),
                                   ),
                                   OutlinedButton(
                                     onPressed: _busy
                                         ? null
                                         : () => _run(
-                                            () => widget.controller.gateway.respondTrustRequest(
+                                            () => _c.gateway.respondTrustRequest(
                                               request.requestId,
                                               'accept_once',
                                             ),
-                                            success: '已同意本次连接',
+                                            success: _t('已同意本次连接', 'Accepted for this connection'),
                                           ),
-                                    child: const Text('接受一次'),
+                                    child: Text(_t('接受一次', 'Accept once')),
                                   ),
                                   TextButton(
                                     onPressed: _busy
                                         ? null
                                         : () => _run(
-                                            () => widget.controller.gateway.respondTrustRequest(
+                                            () => _c.gateway.respondTrustRequest(
                                               request.requestId,
                                               'reject',
                                             ),
-                                            success: '已拒绝',
+                                            success: _t('已拒绝', 'Rejected'),
                                           ),
-                                    child: const Text('拒绝'),
+                                    child: Text(_t('拒绝', 'Decline')),
                                   ),
                                   TextButton(
                                     onPressed: _busy
                                         ? null
                                         : () => _run(
-                                            () => widget.controller.gateway.respondTrustRequest(
+                                            () => _c.gateway.respondTrustRequest(
                                               request.requestId,
                                               'block',
                                             ),
-                                            success: '已拉黑',
+                                            success: _t('已拉黑', 'Blocked'),
                                           ),
-                                    child: const Text('拉黑'),
+                                    child: Text(_t('拉黑', 'Block')),
                                   ),
                                 ],
                               ),
@@ -352,31 +387,37 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
                           ),
                         ),
                       ),
-                  _header('好友（${_friends.length}）'),
-                  if (_friends.isEmpty)
-                    const Text('还没有好友', style: TextStyle(fontSize: 12, color: Colors.grey))
+                  _header(_t('好友（${friends.length}）', 'Friends (${friends.length})')),
+                  if (friends.isEmpty)
+                    Text(
+                      _t('还没有好友', 'No friends yet'),
+                      style: const TextStyle(fontSize: 12, color: Colors.grey),
+                    )
                   else
-                    for (final friend in _friends) ...[
+                    for (final friend in friends) ...[
                       ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(Icons.person_outline),
                         title: Text(friend.username.isEmpty ? _short(friend.accountId) : friend.username),
                         subtitle: Text(
-                          '来源：${friend.source == 'share_code' ? '分享码' : 'Key 好友申请'}',
+                          _t(
+                            '来源：${friend.source == 'share_code' ? '分享码' : 'Key 好友申请'}',
+                            'Source: ${friend.source == 'share_code' ? 'share code' : 'key request'}',
+                          ),
                         ),
                         trailing: IconButton(
-                          tooltip: '解除好友',
+                          tooltip: _t('解除好友', 'Remove friend'),
                           onPressed: _busy
                               ? null
                               : () => _run(
-                                  () => widget.controller.gateway.removeFriend(friend.id),
-                                  success: '已解除好友',
+                                  () => _c.gateway.removeFriend(friend.id),
+                                  success: _t('已解除好友', 'Friend removed'),
                                 ),
                           icon: const Icon(Icons.delete_outline, size: 18),
                         ),
                       ),
-                      for (final device in _friendDevices[friend.id] ?? const <FriendDevice>[])
+                      for (final device in friendDevices[friend.id] ?? const <FriendDevice>[])
                         Padding(
                           padding: const EdgeInsets.only(left: 30, top: 2, bottom: 2),
                           child: Row(
@@ -393,19 +434,19 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
                                   ],
                                 ),
                               ),
-                              if (widget.controller.snapshot.trusted.containsKey(device.publicKey))
+                              if (_c.snapshot.trusted.containsKey(device.publicKey))
                                 Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    _statusTag('已信任'),
+                                    _statusTag(_t('已信任', 'Trusted')),
                                     TextButton(
                                       onPressed: _busy
                                           ? null
                                           : () => _run(
-                                              () => widget.controller.gateway.connectKey(device.publicKey),
-                                              success: '已发起连接',
+                                              () => _c.gateway.connectKey(device.publicKey),
+                                              success: _t('已发起连接', 'Connection started'),
                                             ),
-                                      child: const Text('连接'),
+                                      child: Text(_t('连接', 'Connect')),
                                     ),
                                   ],
                                 )
@@ -414,21 +455,27 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
                                   onPressed: _busy
                                       ? null
                                       : () => _run(
-                                          () => widget.controller.gateway.requestTrust(device.publicKey),
-                                          success: '信任请求已发送（对方离线时会保留）',
+                                          () => _c.gateway.requestTrust(device.publicKey),
+                                          success: _t(
+                                            '信任请求已发送（对方离线时会保留）',
+                                            'Trust request sent (kept while the other device is offline)',
+                                          ),
                                         ),
-                                  child: const Text('请求信任'),
+                                  child: Text(_t('请求信任', 'Request trust')),
                                 ),
                             ],
                           ),
                         ),
                       const Divider(height: 18),
                     ],
-                  _header('我发出的信任请求'),
-                  if (_outgoing.isEmpty)
-                    const Text('暂无发出的信任请求', style: TextStyle(fontSize: 12, color: Colors.grey))
+                  _header(_t('我发出的信任请求', 'Outgoing trust requests')),
+                  if (outgoing.isEmpty)
+                    Text(
+                      _t('暂无发出的信任请求', 'No outgoing trust requests'),
+                      style: const TextStyle(fontSize: 12, color: Colors.grey),
+                    )
                   else
-                    for (final request in _outgoing)
+                    for (final request in outgoing)
                       ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
@@ -443,18 +490,24 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
                                 onPressed: _busy
                                     ? null
                                     : () => _run(
-                                        () => widget.controller.gateway.cancelTrustRequest(request.requestId),
-                                        success: '已取消请求',
+                                        () => _c.gateway.cancelTrustRequest(request.requestId),
+                                        success: _t('已取消请求', 'Request canceled'),
                                       ),
-                                child: const Text('取消'),
+                                child: Text(_t('取消', 'Cancel')),
                               ),
                           ],
                         ),
                       ),
-                  _header('分享码', subtitle: '对方使用分享码后会直接成为好友（无需确认）；默认 7 天有效。'),
+                  _header(
+                    _t('分享码', 'Share codes'),
+                    subtitle: _t(
+                      '对方使用分享码后会直接成为好友（无需确认）；默认 7 天有效。',
+                      'Joining with a share code adds a friend immediately without confirmation. Codes are valid for 7 days by default.',
+                    ),
+                  ),
                   Row(
                     children: [
-                      const Text('一次性使用'),
+                      Text(_t('一次性使用', 'Single use')),
                       Switch(
                         value: _singleUse,
                         onChanged: _busy ? null : (value) => setState(() => _singleUse = value),
@@ -464,12 +517,12 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
                         onPressed: _busy
                             ? null
                             : () => _run(() async {
-                                final created = await widget.controller.gateway.createShareCode(
+                                final created = await _c.gateway.createShareCode(
                                   singleUse: _singleUse,
                                 );
                                 if (mounted) setState(() => _created = created);
-                              }, success: '分享码已创建'),
-                        child: const Text('创建分享码'),
+                              }, success: _t('分享码已创建', 'Share code created')),
+                        child: Text(_t('创建分享码', 'Create share code')),
                       ),
                     ],
                   ),
@@ -487,10 +540,10 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
                               ),
                             ),
                             IconButton(
-                              tooltip: '复制分享码',
+                              tooltip: _t('复制分享码', 'Copy share code'),
                               onPressed: () {
                                 Clipboard.setData(ClipboardData(text: _created!.code));
-                                _notify('分享码已复制');
+                                _notify(_t('分享码已复制', 'Share code copied'));
                               },
                               icon: const Icon(Icons.copy, size: 18),
                             ),
@@ -499,7 +552,10 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
                       ),
                     ),
                   if (_shares.isEmpty)
-                    const Text('还没有分享码', style: TextStyle(fontSize: 12, color: Colors.grey))
+                    Text(
+                      _t('还没有分享码', 'No share codes yet'),
+                      style: const TextStyle(fontSize: 12, color: Colors.grey),
+                    )
                   else
                     for (final share in _shares)
                       ListTile(
@@ -507,22 +563,30 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
                         contentPadding: EdgeInsets.zero,
                         title: Text('${share.codePrefix}…'),
                         subtitle: Text(
-                          '到期：${share.expiresAt} · 使用次数：${share.usedCount}'
-                          '${share.singleUse ? ' · 一次性' : ''}',
+                          _t(
+                            '到期：${share.expiresAt} · 使用次数：${share.usedCount}${share.singleUse ? ' · 一次性' : ''}',
+                            'Expires: ${share.expiresAt} · Uses: ${share.usedCount}${share.singleUse ? ' · single use' : ''}',
+                          ),
                         ),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            _statusTag(share.revoked ? '已撤销' : share.expired ? '已过期' : '有效'),
+                            _statusTag(
+                              share.revoked
+                                  ? _t('已撤销', 'Revoked')
+                                  : share.expired
+                                  ? _t('已过期', 'Expired')
+                                  : _t('有效', 'Active'),
+                            ),
                             if (!share.revoked && !share.expired)
                               TextButton(
                                 onPressed: _busy
                                     ? null
                                     : () => _run(
-                                        () => widget.controller.gateway.revokeShareCode(share.shareId),
-                                        success: '分享码已撤销',
+                                        () => _c.gateway.revokeShareCode(share.shareId),
+                                        success: _t('分享码已撤销', 'Share code revoked'),
                                       ),
-                                child: const Text('撤销'),
+                                child: Text(_t('撤销', 'Revoke')),
                               ),
                           ],
                         ),
@@ -533,11 +597,11 @@ class _FriendManagerDialogState extends State<_FriendManagerDialog> {
       actions: [
         TextButton(
           onPressed: _busy ? null : _load,
-          child: const Text('刷新'),
+          child: Text(_t('刷新', 'Refresh')),
         ),
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('关闭'),
+          child: Text(_t('关闭', 'Close')),
         ),
       ],
     );

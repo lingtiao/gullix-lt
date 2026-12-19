@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:grpc/grpc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'account_service.dart';
 import 'diagnostics.dart';
 import 'models.dart';
 
@@ -198,6 +199,21 @@ class AppController extends ChangeNotifier {
 
   bool closeToTray = true, autoStart = false;
   bool startCoreOnLaunch = false;
+  String? accountServiceUrl;
+  String get effectiveAccountServiceUrl =>
+      resolveAccountServiceUrl(accountServiceUrl);
+  int get pendingFriendRequestCount => friendRequests
+      .where(
+        (r) =>
+            r.direction == 'incoming' &&
+            (r.status.isEmpty || r.status == 'pending'),
+      )
+      .length;
+  int get pendingTrustRequestCount => pendingTrustRequests
+      .where((r) => r.status.isEmpty || r.status == 'pending')
+      .length;
+  int get pendingSocialCount =>
+      pendingFriendRequestCount + pendingTrustRequestCount;
   bool get canStartCoreOnLaunch =>
       !gateway.demo && gateway.initialized && gateway.activated;
   SharedPreferences? _prefs;
@@ -206,23 +222,21 @@ class AppController extends ChangeNotifier {
   bool _disposed = false, _refreshing = false;
   List<TrustRequestItem> pendingTrustRequests = const [];
   List<TrustRequestItem> outgoingTrustRequests = const [];
+  List<FriendRequestItem> friendRequests = const [];
   List<Friend> friends = const [];
   Map<String, List<FriendDevice>> friendDevices = const {};
   final Set<String> _autoTrustedRequests = {};
   bool _friendPollBusy = false;
 
   Future<void> pollFriends() async {
-    if (_disposed ||
-        !connected ||
-        gateway.demo ||
-        !gateway.activated ||
-        _friendPollBusy) {
+    if (_disposed || gateway.demo || !gateway.activated || _friendPollBusy) {
       return;
     }
     _friendPollBusy = true;
     try {
       final pending = await gateway.pendingTrustRequests();
       final outgoing = await gateway.outgoingTrustRequests();
+      final requests = await gateway.friendRequests();
       final nextFriends = await gateway.friendList();
       final entries = await Future.wait(
         nextFriends.map((friend) async {
@@ -234,13 +248,16 @@ class AppController extends ChangeNotifier {
         }),
       );
       final nextDevices = Map<String, List<FriendDevice>>.fromEntries(entries);
-      final friendKey = _friendKey(nextFriends, nextDevices);
-      final changed =
-          _trustListKey(pending) != _trustListKey(pendingTrustRequests) ||
-          _trustListKey(outgoing) != _trustListKey(outgoingTrustRequests) ||
-          friendKey != _friendKey(friends, friendDevices);
+      final changed = _socialChanged(
+        requests: requests,
+        pending: pending,
+        outgoing: outgoing,
+        nextFriends: nextFriends,
+        devices: nextDevices,
+      );
       pendingTrustRequests = pending;
       outgoingTrustRequests = outgoing;
+      friendRequests = requests;
       friends = nextFriends;
       friendDevices = nextDevices;
       for (final item in outgoing) {
@@ -264,6 +281,48 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  bool _socialChanged({
+    required List<FriendRequestItem> requests,
+    required List<TrustRequestItem> pending,
+    required List<TrustRequestItem> outgoing,
+    required List<Friend> nextFriends,
+    required Map<String, List<FriendDevice>> devices,
+  }) =>
+      _friendRequestKey(requests) != _friendRequestKey(friendRequests) ||
+      _trustListKey(pending) != _trustListKey(pendingTrustRequests) ||
+      _trustListKey(outgoing) != _trustListKey(outgoingTrustRequests) ||
+      _friendKey(nextFriends, devices) != _friendKey(friends, friendDevices);
+
+  void applySocialState({
+    required List<FriendRequestItem> requests,
+    required List<TrustRequestItem> pending,
+    required List<TrustRequestItem> outgoing,
+    required List<Friend> nextFriends,
+    required Map<String, List<FriendDevice>> devices,
+  }) {
+    final changed = _socialChanged(
+      requests: requests,
+      pending: pending,
+      outgoing: outgoing,
+      nextFriends: nextFriends,
+      devices: devices,
+    );
+    friendRequests = requests;
+    pendingTrustRequests = pending;
+    outgoingTrustRequests = outgoing;
+    friends = nextFriends;
+    friendDevices = devices;
+    if (changed && !_disposed) notifyListeners();
+  }
+
+  static String _friendRequestKey(List<FriendRequestItem> items) => items
+      .map(
+        (i) =>
+            '${i.requestId}:${i.direction}:${i.status}:${i.username}:'
+            '${i.fromDevicePublicKey}',
+      )
+      .join('|');
+
   static String _trustListKey(List<TrustRequestItem> items) =>
       items.map((i) => '${i.requestId}:${i.status}').join('|');
 
@@ -278,6 +337,10 @@ class AppController extends ChangeNotifier {
       _prefs = await SharedPreferences.getInstance();
       theme = _prefs!.getString('theme') ?? 'light';
       language = _prefs!.getString('language') == 'en' ? 'en' : 'zh';
+      final customAccountUrl = normalizeAccountServiceUrl(
+        _prefs!.getString(accountServiceUrlPreference) ?? '',
+      );
+      accountServiceUrl = customAccountUrl.isEmpty ? null : customAccountUrl;
       closeToTray = _prefs!.getBool('closeToTray') ?? true;
       autoStart = _prefs!.getBool('autoStart') ?? false;
       startCoreOnLaunch = _prefs!.getBool('startCoreOnLaunch') ?? false;
@@ -386,7 +449,10 @@ class AppController extends ChangeNotifier {
       final was = connected;
       connected = true;
       error = null;
-      if (!was) addActivity(gateway.demo ? '已进入交互演示，所有设备和流量均为示例' : '已连接本地核心');
+      if (!was) {
+        addActivity(gateway.demo ? '已进入交互演示，所有设备和流量均为示例' : '已连接本地核心');
+        unawaited(pollFriends());
+      }
     } on CoreIdle {
       connected = false;
       up = 0;
@@ -485,6 +551,26 @@ class AppController extends ChangeNotifier {
     theme = value;
     notifyListeners();
     await _prefs?.setString('theme', value);
+  }
+
+  Future<bool> setAccountServiceUrl(String value) async {
+    if (accountServiceUrlProblem(value) != null) {
+      throw ArgumentError('Invalid account service address');
+    }
+    final normalized = normalizeAccountServiceUrl(value);
+    final next = normalized.isEmpty ? null : normalized;
+    final changed = next != accountServiceUrl;
+    accountServiceUrl = next;
+    final prefs = _prefs;
+    if (prefs != null) {
+      if (next == null) {
+        await prefs.remove(accountServiceUrlPreference);
+      } else {
+        await prefs.setString(accountServiceUrlPreference, next);
+      }
+    }
+    if (!_disposed) notifyListeners();
+    return changed;
   }
 
   Future<void> setCloseToTray(bool value) async {

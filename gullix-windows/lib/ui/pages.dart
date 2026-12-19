@@ -873,8 +873,19 @@ extension _Pages on _GullixShellState {
                     onPressed: c.gateway.activated && !c.busy
                         ? friendManager
                         : null,
-                    icon: const Icon(Icons.group_add_outlined, size: 16),
-                    label: Text(c.tr('好友与信任', 'Friends & trust')),
+                    icon: Badge.count(
+                      count: c.pendingSocialCount,
+                      isLabelVisible: c.pendingSocialCount > 0,
+                      child: const Icon(Icons.group_add_outlined, size: 16),
+                    ),
+                    label: Text(
+                      c.pendingSocialCount > 0
+                          ? c.tr(
+                              '好友与信任（${c.pendingSocialCount} 条待处理）',
+                              'Friends & trust (${c.pendingSocialCount} pending)',
+                            )
+                          : c.tr('好友与信任', 'Friends & trust'),
+                    ),
                   ),
                   TextButton(
                     onPressed: c.connected || c.gateway.accountPeers.isNotEmpty
@@ -1477,6 +1488,16 @@ extension _Pages on _GullixShellState {
                     ? null
                     : activateDevice,
                 child: Text(c.tr('导入 Key', 'Import key')),
+              ),
+            ),
+            const Divider(),
+            settingRow(
+              Icons.dns_outlined,
+              c.tr('账号服务地址', 'Account service address'),
+              c.effectiveAccountServiceUrl,
+              TextButton(
+                onPressed: c.busy ? null : editAccountServiceUrl,
+                child: Text(c.tr('修改', 'Edit')),
               ),
             ),
             const Divider(),

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/account_service.dart';
 import '../core/controller.dart';
 import '../core/release.dart';
 import '../core/models.dart';
@@ -259,7 +260,13 @@ class _GullixShellState extends State<GullixShell> {
         label: c.tr('总览', 'Overview'),
       ),
       NavigationDestination(
-        icon: const Icon(Icons.devices_outlined),
+        icon: Badge.count(
+          count: c.pendingSocialCount,
+          isLabelVisible: c.pendingSocialCount > 0,
+          child: Icon(
+            page == 1 ? Icons.devices_rounded : Icons.devices_outlined,
+          ),
+        ),
         label: c.tr('设备', 'Devices'),
       ),
       NavigationDestination(
@@ -376,10 +383,23 @@ class _GullixShellState extends State<GullixShell> {
                             ? MainAxisAlignment.center
                             : MainAxisAlignment.start,
                         children: [
-                          Icon(
-                            icons[i],
-                            size: 21,
-                            color: page == i ? blue : const Color(0xFF8C97AA),
+                          Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Icon(
+                                icons[i],
+                                size: 21,
+                                color: page == i
+                                    ? blue
+                                    : const Color(0xFF8C97AA),
+                              ),
+                              if (i == 1 && c.pendingSocialCount > 0)
+                                Positioned(
+                                  right: -10,
+                                  top: -7,
+                                  child: pendingCountBadge(c.pendingSocialCount),
+                                ),
+                            ],
                           ),
                           if (!narrow) ...[
                             const SizedBox(width: 14),
@@ -392,6 +412,10 @@ class _GullixShellState extends State<GullixShell> {
                                     : FontWeight.w500,
                               ),
                             ),
+                            if (i == 1 && c.pendingSocialCount > 0) ...[
+                              const SizedBox(width: 6),
+                              pendingCountBadge(c.pendingSocialCount),
+                            ],
                             if (i == 1) ...[
                               const Spacer(),
                               Container(
@@ -711,6 +735,22 @@ class _GullixShellState extends State<GullixShell> {
           ),
         ),
     ],
+  );
+  Widget pendingCountBadge(int count) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    decoration: BoxDecoration(
+      color: const Color(0xFFE05656),
+      borderRadius: BorderRadius.circular(9),
+    ),
+    child: Text(
+      '$count',
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: 10,
+        fontWeight: FontWeight.w700,
+        height: 1.1,
+      ),
+    ),
   );
   Widget statusPill(String text, Color color) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),

@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../generated/core_grpc/core_api.pbgrpc.dart' as rpc;
+import 'account_service.dart';
 import 'models.dart';
 import 'lighthouse_health.dart';
 
@@ -44,6 +45,13 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
   Map<String, String> _accountPeers = const {};
   DateTime? _accountPeersUntil, _nextAccountPeersRefresh;
   int _accountRevision = 0;
+  Future<void> _accountProcessTail = Future<void>.value();
+
+  Future<T> _serializedAccount<T>(Future<T> Function() task) {
+    final result = _accountProcessTail.then((_) => task());
+    _accountProcessTail = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
   @override
   bool get activated => _activated || !requireActivation;
   @override
@@ -193,13 +201,20 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
     final revision = _accountRevision;
     final directory = _directory;
     try {
-      final result = await Process.run(
-        await _binary('gullix-init'),
-        ['--dir', directory, '--account', 'peers'],
-        stdoutEncoding: utf8,
-        stderrEncoding: utf8,
-      );
-      if (_disposed || revision != _accountRevision) return false;
+      final result = await _serializedAccount(() async {
+        if (_disposed || revision != _accountRevision) return null;
+        return Process.run(
+          await _binary('gullix-init'),
+          ['--dir', directory, '--account', 'peers'],
+          stdoutEncoding: utf8,
+          stderrEncoding: utf8,
+          environment: await gulixInitEnvironment(),
+          includeParentEnvironment: true,
+        );
+      });
+      if (result == null || _disposed || revision != _accountRevision) {
+        return false;
+      }
       if (result.exitCode == 3) {
         _accountPeers = const {};
         _accountPeersUntil = null;
@@ -220,45 +235,48 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
   }
 
   Future<void> _accountAction(String action, {String? key}) async {
-    final process = await Process.start(await _binary('gullix-init'), [
-      '--dir',
-      _directory,
-      '--account',
-      action,
-    ], runInShell: false);
-    final output = process.stdout.transform(utf8.decoder).join();
-    final errors = process.stderr.transform(utf8.decoder).join();
-    if (key != null) process.stdin.write(key);
-    await process.stdin.close();
-    final exit = await process.exitCode;
-    final result = await output;
-    final failure = await errors;
-    if (exit != 0) {
-      _accountVerified = false;
-      if (failure.contains('解绑') ||
-          failure.contains('尚未激活') ||
-          failure.contains('不可用')) {
-        _activated = false;
-        _accountName = '';
-        _clearAccountPeers();
-      }
-      throw StateError(
-        failure.trim().isEmpty ? '官网认证未完成，请稍后重试' : failure.trim(),
+    await _serializedAccount(() async {
+      final process = await Process.start(
+        await _binary('gullix-init'),
+        ['--dir', _directory, '--account', action],
+        environment: await gulixInitEnvironment(),
+        includeParentEnvironment: true,
+        runInShell: false,
       );
-    }
-    final data = jsonDecode(result) as Map<String, dynamic>;
-    final publicKey = data['publicKey'] as String? ?? '';
-    final username = data['username'] as String? ?? '';
-    _activated =
-        publicKey.isNotEmpty &&
-        publicKey == _devicePublicKey &&
-        username.isNotEmpty;
-    _accountName = _activated ? username : '';
-    _accountVerified = _activated;
-    if (!_accountVerified) {
-      _clearAccountPeers();
-      throw StateError('官网认证响应与本机身份不匹配');
-    }
+      final output = process.stdout.transform(utf8.decoder).join();
+      final errors = process.stderr.transform(utf8.decoder).join();
+      if (key != null) process.stdin.write(key);
+      await process.stdin.close();
+      final exit = await process.exitCode;
+      final result = await output;
+      final failure = await errors;
+      if (exit != 0) {
+        _accountVerified = false;
+        if (failure.contains('解绑') ||
+            failure.contains('尚未激活') ||
+            failure.contains('不可用')) {
+          _activated = false;
+          _accountName = '';
+          _clearAccountPeers();
+        }
+        throw StateError(
+          failure.trim().isEmpty ? '官网认证未完成，请稍后重试' : failure.trim(),
+        );
+      }
+      final data = jsonDecode(result) as Map<String, dynamic>;
+      final publicKey = data['publicKey'] as String? ?? '';
+      final username = data['username'] as String? ?? '';
+      _activated =
+          publicKey.isNotEmpty &&
+          publicKey == _devicePublicKey &&
+          username.isNotEmpty;
+      _accountName = _activated ? username : '';
+      _accountVerified = _activated;
+      if (!_accountVerified) {
+        _clearAccountPeers();
+        throw StateError('官网认证响应与本机身份不匹配');
+      }
+    });
   }
 
   @override
@@ -631,12 +649,13 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
     if (_initialized) throw StateError('已有身份，拒绝覆盖');
     final binary = await _binary('gullix-init');
     await Directory(_directory).create(recursive: true);
-    final result = await Process.run(binary, [
-      '--dir',
-      _directory,
-      '--name',
-      name,
-    ], runInShell: false);
+    final result = await Process.run(
+      binary,
+      ['--dir', _directory, '--name', name],
+      environment: await gulixInitEnvironment(),
+      includeParentEnvironment: true,
+      runInShell: false,
+    );
     if (result.exitCode != 0) throw StateError(result.stderr.toString().trim());
     _initialized = await File('$_directory/config/core.ini').exists();
     if (!_initialized) throw StateError('身份初始化未完成');
@@ -686,7 +705,10 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
         if (Platform.isMacOS) '--managed',
       ],
       workingDirectory: _directory,
-      environment: const {'GULLIX_DIAGNOSTIC_EVENTS': '1'},
+      environment: {
+        'GULLIX_DIAGNOSTIC_EVENTS': '1',
+        ...await gulixInitEnvironment(),
+      },
       runInShell: false,
       mode: ProcessStartMode.normal,
     );
@@ -1237,13 +1259,14 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
   Future<Map<String, dynamic>> _deviceAction(
     String action,
     Map<String, dynamic> input,
-  ) async {
-    final process = await Process.start(await _binary('gullix-init'), [
-      '--dir',
-      _directory,
-      '--account',
-      action,
-    ], runInShell: false);
+  ) => _serializedAccount(() async {
+    final process = await Process.start(
+      await _binary('gullix-init'),
+      ['--dir', _directory, '--account', action],
+      environment: await gulixInitEnvironment(),
+      includeParentEnvironment: true,
+      runInShell: false,
+    );
     final output = process.stdout.transform(utf8.decoder).join();
     final errors = process.stderr.transform(utf8.decoder).join();
     process.stdin.write(jsonEncode(input));
@@ -1261,7 +1284,7 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
       throw StateError('账号服务响应无效');
     }
     return decoded;
-  }
+  });
 
   @override
   Future<List<Friend>> friendList() async =>

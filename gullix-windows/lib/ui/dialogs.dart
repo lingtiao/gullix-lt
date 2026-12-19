@@ -467,6 +467,47 @@ extension _Dialogs on _GullixShellState {
     return result;
   }
 
+  Future<void> editAccountServiceUrl() async {
+    final value = await inputDialog(
+      c.tr('账号服务地址', 'Account service address'),
+      c.tr('服务地址（留空恢复默认）', 'Service address (leave empty for default)'),
+      c.effectiveAccountServiceUrl,
+      helper: c.tr(
+        '默认使用官方地址 $defaultAccountServiceUrl。修改后可能需要重新激活设备；现有激活状态和本地数据不会被清空。',
+        'The official address $defaultAccountServiceUrl is used by default. Changing it may require re-activating this device; existing activation state and local data are kept.',
+      ),
+      validate: (input) => switch (accountServiceUrlProblem(input)) {
+        AccountServiceUrlProblem.invalid => c.tr(
+          '请输入有效的账号服务地址，例如 https://2t2t.top（不要包含路径或参数）',
+          'Enter a valid account service address such as https://2t2t.top (no path or query)',
+        ),
+        AccountServiceUrlProblem.insecure => c.tr(
+          '账号服务地址必须使用 HTTPS（仅本机 localhost 可使用 HTTP）',
+          'The account service address must use HTTPS (HTTP is only allowed for localhost)',
+        ),
+        null => null,
+      },
+    );
+    if (value == null || !mounted) return;
+    try {
+      final changed = await c.setAccountServiceUrl(value);
+      if (!mounted) return;
+      toast(
+        changed
+            ? c.tr(
+                '账号服务地址已保存。可能需要重新激活设备，现有数据不会清空。',
+                'Account service address saved. You may need to re-activate this device; existing data is kept.',
+              )
+            : c.tr('账号服务地址未变化', 'Account service address unchanged'),
+      );
+    } on ArgumentError {
+      toast(
+        c.tr('账号服务地址无效', 'Invalid account service address'),
+        error: true,
+      );
+    }
+  }
+
   Future<void> renameDevice() async {
     final current = c.snapshot.name;
     final tagStart = current.indexOf('#');
