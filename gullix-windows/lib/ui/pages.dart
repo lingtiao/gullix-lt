@@ -847,6 +847,13 @@ extension _Pages on _GullixShellState {
                     icon: const Icon(Icons.verified_user_outlined, size: 16),
                     label: Text(c.tr('添加信任节点', 'Add trusted node')),
                   ),
+                  TextButton.icon(
+                    onPressed: c.gateway.activated && !c.busy
+                        ? friendManager
+                        : null,
+                    icon: const Icon(Icons.group_add_outlined, size: 16),
+                    label: Text(c.tr('好友与信任', 'Friends & trust')),
+                  ),
                   TextButton(
                     onPressed: c.connected || c.gateway.accountPeers.isNotEmpty
                         ? trustList

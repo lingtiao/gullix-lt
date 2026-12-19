@@ -1214,6 +1214,227 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
     );
   }
 
+  static List<Map<String, dynamic>> _maps(Object? value) => value is List
+      ? value
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList()
+      : const [];
+
+  static List<Friend> _parseFriends(Object? value) => _maps(value)
+      .map(
+        (f) => Friend(
+          id: f['friendId'] as String? ?? '',
+          username: f['username'] as String? ?? '',
+          accountId: f['accountId'] as String? ?? '',
+          source: f['source'] as String? ?? '',
+          createdAt: f['createdAt'] as String? ?? '',
+        ),
+      )
+      .where((f) => f.id.isNotEmpty)
+      .toList();
+
+  Future<Map<String, dynamic>> _deviceAction(
+    String action,
+    Map<String, dynamic> input,
+  ) async {
+    final process = await Process.start(await _binary('gullix-init'), [
+      '--dir',
+      _directory,
+      '--account',
+      action,
+    ], runInShell: false);
+    final output = process.stdout.transform(utf8.decoder).join();
+    final errors = process.stderr.transform(utf8.decoder).join();
+    process.stdin.write(jsonEncode(input));
+    await process.stdin.close();
+    final exit = await process.exitCode;
+    final result = await output;
+    final failure = await errors;
+    if (exit != 0) {
+      throw StateError(
+        failure.trim().isEmpty ? '账号服务请求失败，请稍后重试' : failure.trim(),
+      );
+    }
+    final decoded = jsonDecode(result);
+    if (decoded is! Map<String, dynamic>) {
+      throw StateError('账号服务响应无效');
+    }
+    return decoded;
+  }
+
+  @override
+  Future<List<Friend>> friendList() async =>
+      _parseFriends((await _deviceAction('friend-list', {}))['friends']);
+
+  @override
+  Future<void> requestFriend(String targetKey) async {
+    await _deviceAction('friend-request', {'targetKey': targetKey.trim()});
+  }
+
+  @override
+  Future<List<FriendRequestItem>> friendRequests() async {
+    final data = await _deviceAction('friend-requests', {});
+    FriendRequestItem parse(Map<String, dynamic> r, String direction) =>
+        FriendRequestItem(
+          requestId: r['requestId'] as String? ?? '',
+          direction: direction,
+          username: r['username'] as String? ?? '',
+          accountId: r['accountId'] as String? ?? '',
+          status: r['status'] as String? ?? '',
+          fromDevicePublicKey: r['fromDevicePublicKey'] as String? ?? '',
+          fromDeviceName: r['fromDeviceName'] as String? ?? '',
+          createdAt: r['createdAt'] as String? ?? '',
+          expiresAt: r['expiresAt'] as String? ?? '',
+        );
+    return [
+      ..._maps(data['incoming']).map((r) => parse(r, 'incoming')),
+      ..._maps(data['outgoing']).map((r) => parse(r, 'outgoing')),
+    ];
+  }
+
+  @override
+  Future<void> respondFriendRequest(
+    String requestId, {
+    required bool accept,
+  }) async {
+    await _deviceAction('friend-respond', {
+      'requestId': requestId,
+      'accept': accept,
+    });
+  }
+
+  @override
+  Future<void> removeFriend(String friendId) async {
+    await _deviceAction('friend-remove', {'friendId': friendId});
+  }
+
+  @override
+  Future<List<FriendDevice>> friendDevices(String friendId) async {
+    final data = await _deviceAction('friend-devices', {'friendId': friendId});
+    return _maps(data['devices'])
+        .map(
+          (d) => FriendDevice(
+            name: d['name'] as String? ?? '',
+            publicKey: d['publicKey'] as String? ?? '',
+            lastSeenAt: d['lastSeenAt'] as String?,
+          ),
+        )
+        .where((d) => d.publicKey.isNotEmpty)
+        .toList();
+  }
+
+  @override
+  Future<CreatedShareCode> createShareCode({
+    int expiresInSeconds = 7 * 24 * 3600,
+    bool singleUse = false,
+  }) async {
+    final data = await _deviceAction('share-create', {
+      'expiresInSeconds': expiresInSeconds,
+      'singleUse': singleUse,
+    });
+    return CreatedShareCode(
+      shareId: data['shareId'] as String? ?? '',
+      code: data['code'] as String? ?? '',
+      expiresAt: data['expiresAt'] as String? ?? '',
+      singleUse: data['singleUse'] as bool? ?? false,
+    );
+  }
+
+  @override
+  Future<List<ShareCodeInfo>> shareCodes() async {
+    final data = await _deviceAction('share-list', {});
+    return _maps(data['shares'])
+        .map(
+          (s) => ShareCodeInfo(
+            shareId: s['shareId'] as String? ?? '',
+            codePrefix: s['codePrefix'] as String? ?? '',
+            expiresAt: s['expiresAt'] as String? ?? '',
+            singleUse: s['singleUse'] as bool? ?? false,
+            usedCount: (s['usedCount'] as num?)?.toInt() ?? 0,
+            revoked: s['revoked'] as bool? ?? false,
+            expired: s['expired'] as bool? ?? false,
+          ),
+        )
+        .where((s) => s.shareId.isNotEmpty)
+        .toList();
+  }
+
+  @override
+  Future<void> revokeShareCode(String shareId) async {
+    await _deviceAction('share-revoke', {'shareId': shareId});
+  }
+
+  @override
+  Future<Friend> joinShareCode(String code) async {
+    final data = await _deviceAction('share-join', {'code': code.trim()});
+    final friends = _parseFriends([data['friend']]);
+    if (friends.isEmpty) throw StateError('加入分享响应无效');
+    return friends.first;
+  }
+
+  @override
+  Future<String> requestTrust(String targetPublicKey, {String note = ''}) async {
+    final data = await _deviceAction('trust-request', {
+      'targetPublicKey': targetPublicKey,
+      'note': note,
+    });
+    return data['requestId'] as String? ?? '';
+  }
+
+  @override
+  Future<List<TrustRequestItem>> pendingTrustRequests() async {
+    final data = await _deviceAction('trust-pending', {});
+    return _maps(data['pending'])
+        .map(
+          (r) => TrustRequestItem(
+            requestId: r['requestId'] as String? ?? '',
+            status: r['status'] as String? ?? 'pending',
+            fromDeviceKey: r['fromDeviceKey'] as String? ?? '',
+            fromDeviceName: r['fromDeviceName'] as String? ?? '',
+            fromUsername: r['fromUsername'] as String? ?? '',
+            note: r['note'] as String? ?? '',
+            createdAt: r['createdAt'] as String? ?? '',
+            expiresAt: r['expiresAt'] as String? ?? '',
+          ),
+        )
+        .where((r) => r.requestId.isNotEmpty)
+        .toList();
+  }
+
+  @override
+  Future<void> respondTrustRequest(String requestId, String decision) async {
+    await _deviceAction('trust-respond', {
+      'requestId': requestId,
+      'decision': decision,
+    });
+  }
+
+  @override
+  Future<List<TrustRequestItem>> outgoingTrustRequests() async {
+    final data = await _deviceAction('trust-outgoing', {});
+    return _maps(data['outgoing'])
+        .map(
+          (r) => TrustRequestItem(
+            requestId: r['requestId'] as String? ?? '',
+            status: r['status'] as String? ?? '',
+            toDeviceKey: r['toDeviceKey'] as String? ?? '',
+            toDeviceName: r['toDeviceName'] as String? ?? '',
+            note: r['note'] as String? ?? '',
+            createdAt: r['createdAt'] as String? ?? '',
+            expiresAt: r['expiresAt'] as String? ?? '',
+            respondedAt: r['respondedAt'] as String?,
+          ),
+        )
+        .where((r) => r.requestId.isNotEmpty)
+        .toList();
+  }
+
+  @override
+  Future<void> cancelTrustRequest(String requestId) async {
+    await _deviceAction('trust-cancel', {'requestId': requestId});
+  }
+
   Future<void> _cancelSubscriptions() async {
     final approvals = _approvalSubscription;
     final decisions = _approvalDecisions;

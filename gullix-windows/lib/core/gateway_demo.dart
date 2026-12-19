@@ -357,6 +357,46 @@ class DemoGateway implements CoreGateway {
   }
 
   @override
+  Future<List<Friend>> friendList() async => const [];
+  @override
+  Future<void> requestFriend(String targetKey) async =>
+      throw StateError('演示模式不支持好友申请');
+  @override
+  Future<List<FriendRequestItem>> friendRequests() async => const [];
+  @override
+  Future<void> respondFriendRequest(
+    String requestId, {
+    required bool accept,
+  }) async => throw StateError('演示模式不支持好友申请');
+  @override
+  Future<void> removeFriend(String friendId) async {}
+  @override
+  Future<List<FriendDevice>> friendDevices(String friendId) async => const [];
+  @override
+  Future<CreatedShareCode> createShareCode({
+    int expiresInSeconds = 7 * 24 * 3600,
+    bool singleUse = false,
+  }) async => throw StateError('演示模式不支持分享码');
+  @override
+  Future<List<ShareCodeInfo>> shareCodes() async => const [];
+  @override
+  Future<void> revokeShareCode(String shareId) async {}
+  @override
+  Future<Friend> joinShareCode(String code) async =>
+      throw StateError('演示模式不支持分享码');
+  @override
+  Future<String> requestTrust(String targetPublicKey, {String note = ''}) async =>
+      throw StateError('演示模式不支持信任请求');
+  @override
+  Future<List<TrustRequestItem>> pendingTrustRequests() async => const [];
+  @override
+  Future<void> respondTrustRequest(String requestId, String decision) async {}
+  @override
+  Future<List<TrustRequestItem>> outgoingTrustRequests() async => const [];
+  @override
+  Future<void> cancelTrustRequest(String requestId) async {}
+
+  @override
   Future<void> dispose() async {
     _timer?.cancel();
     await _events.close();

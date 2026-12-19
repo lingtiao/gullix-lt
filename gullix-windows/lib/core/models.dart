@@ -270,6 +270,89 @@ class CoreEvent {
   final double? up, down;
 }
 
+class Friend {
+  const Friend({
+    required this.id,
+    required this.username,
+    required this.accountId,
+    this.source = '',
+    this.createdAt = '',
+  });
+  final String id, username, accountId, source, createdAt;
+}
+
+class FriendRequestItem {
+  const FriendRequestItem({
+    required this.requestId,
+    required this.direction,
+    required this.username,
+    required this.accountId,
+    required this.status,
+    this.fromDevicePublicKey = '',
+    this.fromDeviceName = '',
+    this.createdAt = '',
+    this.expiresAt = '',
+  });
+  final String requestId, direction, username, accountId, status;
+  final String fromDevicePublicKey, fromDeviceName, createdAt, expiresAt;
+}
+
+class FriendDevice {
+  const FriendDevice({
+    required this.name,
+    required this.publicKey,
+    this.lastSeenAt,
+  });
+  final String name, publicKey;
+  final String? lastSeenAt;
+}
+
+class ShareCodeInfo {
+  const ShareCodeInfo({
+    required this.shareId,
+    required this.codePrefix,
+    required this.expiresAt,
+    required this.singleUse,
+    required this.usedCount,
+    required this.revoked,
+    required this.expired,
+  });
+  final String shareId, codePrefix, expiresAt;
+  final bool singleUse, revoked, expired;
+  final int usedCount;
+}
+
+class CreatedShareCode {
+  const CreatedShareCode({
+    required this.shareId,
+    required this.code,
+    required this.expiresAt,
+    required this.singleUse,
+  });
+  final String shareId, code, expiresAt;
+  final bool singleUse;
+}
+
+class TrustRequestItem {
+  const TrustRequestItem({
+    required this.requestId,
+    required this.status,
+    this.fromDeviceKey = '',
+    this.fromDeviceName = '',
+    this.fromUsername = '',
+    this.toDeviceKey = '',
+    this.toDeviceName = '',
+    this.note = '',
+    this.createdAt = '',
+    this.expiresAt = '',
+    this.respondedAt,
+  });
+  final String requestId, status;
+  final String fromDeviceKey, fromDeviceName, fromUsername;
+  final String toDeviceKey, toDeviceName, note, createdAt, expiresAt;
+  final String? respondedAt;
+}
+
 abstract class CoreGateway {
   bool get demo;
   bool get initialized;
@@ -319,6 +402,24 @@ abstract class CoreGateway {
   });
   Future<PeerTraffic?> peerTraffic(String key);
   Future<void> deviceAction(String name, String action);
+  Future<List<Friend>> friendList();
+  Future<void> requestFriend(String targetKey);
+  Future<List<FriendRequestItem>> friendRequests();
+  Future<void> respondFriendRequest(String requestId, {required bool accept});
+  Future<void> removeFriend(String friendId);
+  Future<List<FriendDevice>> friendDevices(String friendId);
+  Future<CreatedShareCode> createShareCode({
+    int expiresInSeconds = 7 * 24 * 3600,
+    bool singleUse = false,
+  });
+  Future<List<ShareCodeInfo>> shareCodes();
+  Future<void> revokeShareCode(String shareId);
+  Future<Friend> joinShareCode(String code);
+  Future<String> requestTrust(String targetPublicKey, {String note = ''});
+  Future<List<TrustRequestItem>> pendingTrustRequests();
+  Future<void> respondTrustRequest(String requestId, String decision);
+  Future<List<TrustRequestItem>> outgoingTrustRequests();
+  Future<void> cancelTrustRequest(String requestId);
   Future<List<String>> forwardBlockedAddresses();
   Future<void> setForwardBlockedAddresses(List<String> addresses);
   Future<List<PublishedService>> remoteServices(String name);

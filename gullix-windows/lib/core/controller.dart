@@ -201,9 +201,53 @@ class AppController extends ChangeNotifier {
   bool get canStartCoreOnLaunch =>
       !gateway.demo && gateway.initialized && gateway.activated;
   SharedPreferences? _prefs;
-  Timer? _poll;
+  Timer? _poll, _friendPoll;
   StreamSubscription<CoreEvent>? _subscription;
   bool _disposed = false, _refreshing = false;
+  List<TrustRequestItem> pendingTrustRequests = const [];
+  List<TrustRequestItem> outgoingTrustRequests = const [];
+  final Set<String> _autoTrustedRequests = {};
+  bool _friendPollBusy = false;
+
+  Future<void> pollFriends() async {
+    if (_disposed ||
+        !connected ||
+        gateway.demo ||
+        !gateway.activated ||
+        _friendPollBusy) {
+      return;
+    }
+    _friendPollBusy = true;
+    try {
+      final pending = await gateway.pendingTrustRequests();
+      final outgoing = await gateway.outgoingTrustRequests();
+      final changed = _trustListKey(pending) != _trustListKey(pendingTrustRequests) ||
+          _trustListKey(outgoing) != _trustListKey(outgoingTrustRequests);
+      pendingTrustRequests = pending;
+      outgoingTrustRequests = outgoing;
+      for (final item in outgoing) {
+        if (item.status != 'accepted' ||
+            item.toDeviceKey.isEmpty ||
+            !_autoTrustedRequests.add(item.requestId)) {
+          continue;
+        }
+        try {
+          await gateway.trust(item.toDeviceKey, item.toDeviceName);
+          await gateway.connectKey(item.toDeviceKey);
+        } catch (_) {
+          _autoTrustedRequests.remove(item.requestId);
+        }
+      }
+      if (changed && !_disposed) notifyListeners();
+    } catch (_) {
+      // 账号服务暂时不可用时保留上一次结果。
+    } finally {
+      _friendPollBusy = false;
+    }
+  }
+
+  static String _trustListKey(List<TrustRequestItem> items) =>
+      items.map((i) => '${i.requestId}:${i.status}').join('|');
   Future<void> initialize() async {
     try {
       _prefs = await SharedPreferences.getInstance();
@@ -279,6 +323,11 @@ class AppController extends ChangeNotifier {
       }
       if (!_disposed) {
         _poll = Timer.periodic(const Duration(seconds: 4), (_) => refresh());
+        _friendPoll = Timer.periodic(
+          const Duration(seconds: 20),
+          (_) => pollFriends(),
+        );
+        unawaited(pollFriends());
       }
     } catch (e, stack) {
       _updateDiagnosticIdentity();
@@ -578,6 +627,7 @@ class AppController extends ChangeNotifier {
     if (_disposed) return;
     _disposed = true;
     _poll?.cancel();
+    _friendPoll?.cancel();
     _resetConnectionRequests();
     await _subscription?.cancel();
     await gateway.dispose();
