@@ -22,7 +22,12 @@ extension _PeerPermissions on _GullixShellState {
       context: context,
       builder: (dialog) => StatefulBuilder(
         builder: (context, update) {
-          Future<void> save(bool allowed) async {
+          final isAccountPeer = c.gateway.accountPeers.containsKey(key);
+          Future<void> save(
+            PeerPermission permission,
+            bool allowed,
+            String label,
+          ) async {
             if (saving) return;
             update(() {
               saving = true;
@@ -31,12 +36,12 @@ extension _PeerPermissions on _GullixShellState {
             final failure = await c.run(
               () => c.gateway.setPeerPermission(
                 key,
-                tunPeerPermission,
+                permission,
                 remove: !allowed,
               ),
               success: allowed
-                  ? c.tr('已允许 TUN 组网', 'TUN networking allowed')
-                  : c.tr('已撤销 TUN 组网权限', 'TUN networking permission revoked'),
+                  ? '$label：${c.tr('已允许', 'allowed')}'
+                  : '$label：${c.tr('已撤销', 'revoked')}',
             );
             if (!context.mounted) return;
             update(() {
@@ -80,17 +85,52 @@ extension _PeerPermissions on _GullixShellState {
                           ],
                         );
                       }
-                      return SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(c.tr('允许 TUN 组网', 'Allow TUN networking')),
-                        subtitle: Text(
-                          c.tr(
-                            '默认允许此设备组网。实际组网仍需在两端开启 TUN。',
-                            'This device is allowed by default. Enable TUN on both devices to link them.',
+                      return Column(
+                        children: [
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(c.tr('允许 TUN 组网', 'Allow TUN networking')),
+                            subtitle: Text(
+                              isAccountPeer
+                                  ? c.tr(
+                                      '同账号设备默认允许组网；关闭后撤销。实际组网仍需在两端开启 TUN。',
+                                      'Same-account devices are allowed by default; turn off to revoke. Enable TUN on both devices to link them.',
+                                    )
+                                  : c.tr(
+                                      '跨账号/手动信任设备默认拒绝；开启后才能组网。',
+                                      'Cross-account and manually trusted devices are denied by default; enable to link them.',
+                                    ),
+                            ),
+                            value: snapshot.requireData.contains(tunPeerPermission),
+                            onChanged: saving
+                                ? null
+                                : (value) => save(tunPeerPermission, value, 'TUN'),
                           ),
-                        ),
-                        value: snapshot.requireData.contains(tunPeerPermission),
-                        onChanged: saving ? null : save,
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(c.tr('允许访问发布服务', 'Allow published services')),
+                            subtitle: Text(
+                              isAccountPeer
+                                  ? c.tr(
+                                      '同账号设备默认可访问本机已发布服务；关闭后撤销。',
+                                      'Same-account devices can access published services by default; turn off to revoke.',
+                                    )
+                                  : c.tr(
+                                      '跨账号/手动信任设备默认拒绝访问本机已发布服务；开启后允许。',
+                                      'Cross-account and manually trusted devices are denied access to published services by default; enable to allow.',
+                                    ),
+                            ),
+                            value: snapshot.requireData
+                                .contains(forwardPeerPermission),
+                            onChanged: saving
+                                ? null
+                                : (value) => save(
+                                    forwardPeerPermission,
+                                    value,
+                                    c.tr('服务访问', 'Service access'),
+                                  ),
+                          ),
+                        ],
                       );
                     },
                   ),

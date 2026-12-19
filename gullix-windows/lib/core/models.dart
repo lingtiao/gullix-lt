@@ -56,6 +56,14 @@ const tunPeerPermission = (
   portEnd: 0,
 );
 
+const forwardPeerPermission = (
+  capability: 'forward.access',
+  network: '',
+  protocol: '',
+  portStart: 0,
+  portEnd: 0,
+);
+
 class ActiveService {
   const ActiveService(
     this.name,

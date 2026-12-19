@@ -14,11 +14,18 @@ import (
 
 const PeerPermissionsPath = "./config/peer-permissions.json"
 
-const CapabilityTunJoin = "tun.join"
+const (
+	CapabilityTunJoin       = "tun.join"
+	CapabilityForwardAccess = "forward.access"
+)
 
 type PeerPermission struct {
-	TunJoin        bool `json:"-"`
-	DenyAccountTUN bool `json:"deny_account_tun,omitempty"`
+	TunJoin           bool `json:"-"`
+	ForwardAccess     bool `json:"-"`
+	DenyAccountTUN    bool `json:"deny_account_tun,omitempty"`
+	DenyAccountForward bool `json:"deny_account_forward,omitempty"`
+	AllowTun          bool `json:"allow_tun,omitempty"`
+	AllowForward      bool `json:"allow_forward,omitempty"`
 }
 
 func LoadPeerPermissions(path string) (map[string]PeerPermission, error) {
@@ -85,10 +92,51 @@ func (a *AppConfig) SetTunPermission(key string, allow bool) error {
 		return errors.New("只有已准入设备可以设置 TUN 权限")
 	}
 	next := clonePeerPermissions(a.PeerPermissions)
-	if allow {
+	permission := next[key]
+	accountPeer := a.isAccountPeerLocked(key)
+	if accountPeer {
+		permission.DenyAccountTUN = !allow
+	} else {
+		permission.AllowTun = allow
+	}
+	if permission == (PeerPermission{}) {
 		delete(next, key)
 	} else {
-		next[key] = PeerPermission{DenyAccountTUN: true}
+		next[key] = permission
+	}
+	if err := SavePeerPermissions(PeerPermissionsPath, next); err != nil {
+		return err
+	}
+	a.PeerPermissions = next
+	return nil
+}
+
+func (a *AppConfig) SetForwardAccess(key string, allow bool) error {
+	decoded, err := hex.DecodeString(key)
+	if err != nil || len(decoded) != 32 {
+		return errors.New("需要 64 位十六进制设备公钥")
+	}
+	key = strings.ToLower(key)
+	desktopConfigMu.Lock()
+	defer desktopConfigMu.Unlock()
+	temporaryAdmission := a.hasTemporaryAdmission(key)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.allowsPeerFeaturesLocked(key, temporaryAdmission) {
+		return errors.New("只有已准入设备可以设置服务访问权限")
+	}
+	next := clonePeerPermissions(a.PeerPermissions)
+	permission := next[key]
+	accountPeer := a.isAccountPeerLocked(key)
+	if accountPeer {
+		permission.DenyAccountForward = !allow
+	} else {
+		permission.AllowForward = allow
+	}
+	if permission == (PeerPermission{}) {
+		delete(next, key)
+	} else {
+		next[key] = permission
 	}
 	if err := SavePeerPermissions(PeerPermissionsPath, next); err != nil {
 		return err
@@ -105,7 +153,8 @@ func (a *AppConfig) PeerPermissionSnapshot(key string) (permission PeerPermissio
 		return PeerPermission{}, false
 	}
 	permission = a.PeerPermissions[key]
-	permission.TunJoin = !permission.DenyAccountTUN
+	permission.TunJoin = a.allowsTunJoinLocked(key, temporaryAdmission)
+	permission.ForwardAccess = a.allowsForwardAccessLocked(key, temporaryAdmission)
 	return permission, true
 }
 
@@ -113,7 +162,36 @@ func (a *AppConfig) AllowsTunJoin(key string) bool {
 	temporaryAdmission := a.hasTemporaryAdmission(key)
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return a.allowsPeerFeaturesLocked(key, temporaryAdmission) && !a.PeerPermissions[key].DenyAccountTUN
+	return a.allowsTunJoinLocked(key, temporaryAdmission)
+}
+
+func (a *AppConfig) AllowsForwardAccess(key string) bool {
+	temporaryAdmission := a.hasTemporaryAdmission(key)
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.allowsForwardAccessLocked(key, temporaryAdmission)
+}
+
+func (a *AppConfig) allowsTunJoinLocked(key string, temporaryAdmission bool) bool {
+	if !a.allowsPeerFeaturesLocked(key, temporaryAdmission) {
+		return false
+	}
+	permission := a.PeerPermissions[key]
+	if a.isAccountPeerLocked(key) {
+		return !permission.DenyAccountTUN
+	}
+	return permission.AllowTun
+}
+
+func (a *AppConfig) allowsForwardAccessLocked(key string, temporaryAdmission bool) bool {
+	if !a.allowsPeerFeaturesLocked(key, temporaryAdmission) {
+		return false
+	}
+	permission := a.PeerPermissions[key]
+	if a.isAccountPeerLocked(key) {
+		return !permission.DenyAccountForward
+	}
+	return permission.AllowForward
 }
 
 func (a *AppConfig) allowsPeerFeatures(key string) bool {
@@ -146,7 +224,7 @@ func clonePeerPermissions(permissions map[string]PeerPermission) map[string]Peer
 }
 
 func (a *AppConfig) allowsForwardListen(key string, forward *Forward) bool {
-	return forward.requested && a.allowsPeerFeatures(key)
+	return forward.requested && a.AllowsForwardAccess(key)
 }
 
 const maxRemoteForwardsPerPeer = 32

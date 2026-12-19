@@ -23,30 +23,45 @@ func TestAdmittedPeerDefaultsAndTUNOverride(t *testing.T) {
 	service := &ForwardServer{Name: "published", LAddr: "127.0.0.1:8080", Proto: "tcp"}
 	m := &NatInfoManager{Config: cfg, ForwardServer: map[string]*ForwardServer{service.Name: service}}
 	forward := &Forward{Name: service.Name, Info: ForwardInfo{LAddr: service.LAddr, RAddr: "127.0.0.1:15000", Proto: service.Proto}, requested: true}
-	for _, key := range []string{trusted, account} {
-		permission, known := cfg.PeerPermissionSnapshot(key)
-		if !known || !permission.TunJoin || !m.allowsForwardDial(key, forward) || !cfg.allowsForwardListen(key, forward) {
-			t.Fatal("admitted peer default permissions unavailable")
-		}
+	permission, known := cfg.PeerPermissionSnapshot(trusted)
+	if !known || permission.TunJoin || permission.ForwardAccess ||
+		cfg.AllowsTunJoin(trusted) || cfg.AllowsForwardAccess(trusted) || cfg.allowsForwardListen(trusted, forward) {
+		t.Fatal("manually trusted peers should default to no TUN or service access")
+	}
+	permission, known = cfg.PeerPermissionSnapshot(account)
+	if !known || !permission.TunJoin || !permission.ForwardAccess || !m.allowsForwardDial(account, forward) || !cfg.allowsForwardListen(account, forward) {
+		t.Fatal("same-account peers should keep default feature access")
 	}
 	if cfg.AllowsTunJoin(unknown) || m.allowsForwardDial(unknown, forward) || cfg.allowsForwardListen(unknown, forward) {
 		t.Fatal("unknown peer had feature access")
 	}
-	if err := cfg.SetTunPermission(trusted, false); err != nil {
-		t.Fatal(err)
-	}
-	loaded, err := LoadPeerPermissions(PeerPermissionsPath)
-	if err != nil || !loaded[trusted].DenyAccountTUN {
-		t.Fatalf("TUN override was not persisted: %v, %v", loaded, err)
-	}
-	if cfg.AllowsTunJoin(trusted) || !m.allowsForwardDial(trusted, forward) {
-		t.Fatal("the TUN override should leave service access available")
-	}
 	if err := cfg.SetTunPermission(trusted, true); err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.AllowsTunJoin(trusted) {
-		t.Fatal("the TUN default could not be restored")
+	loaded, err := LoadPeerPermissions(PeerPermissionsPath)
+	if err != nil || !loaded[trusted].AllowTun {
+		t.Fatalf("TUN grant was not persisted: %v, %v", loaded, err)
+	}
+	if !cfg.AllowsTunJoin(trusted) || cfg.AllowsForwardAccess(trusted) {
+		t.Fatal("TUN grant should not grant service access")
+	}
+	if err := cfg.SetForwardAccess(trusted, true); err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.AllowsForwardAccess(trusted) || !cfg.allowsForwardListen(trusted, forward) {
+		t.Fatal("service grant was not applied")
+	}
+	if err := cfg.SetTunPermission(trusted, false); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AllowsTunJoin(trusted) || !cfg.AllowsForwardAccess(trusted) {
+		t.Fatal("TUN revocation should leave service access available")
+	}
+	if err := cfg.SetTunPermission(account, false); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AllowsTunJoin(account) || !cfg.AllowsForwardAccess(account) {
+		t.Fatal("same-account TUN revocation should leave service access available")
 	}
 	cfg.accountPeersUntil = time.Now().Add(-time.Second)
 	if cfg.AllowsTunJoin(account) || m.allowsForwardDial(account, forward) || cfg.allowsForwardListen(account, forward) {
@@ -54,7 +69,7 @@ func TestAdmittedPeerDefaultsAndTUNOverride(t *testing.T) {
 	}
 }
 
-func TestTemporarilyAdmittedPeerReceivesDefaults(t *testing.T) {
+func TestTemporarilyAdmittedPeerDefaultsToNoFeatureAccess(t *testing.T) {
 	t.Chdir(t.TempDir())
 	key := strings.Repeat("ab", 32)
 	authorized := make(chan struct{})
@@ -64,14 +79,14 @@ func TestTemporarilyAdmittedPeerReceivesDefaults(t *testing.T) {
 	oldManager := NatInfoMgr
 	NatInfoMgr = &NatInfoManager{Config: cfg, jetty: map[string]*Info{key: peer}}
 	t.Cleanup(func() { NatInfoMgr = oldManager })
-	if !cfg.AllowsTunJoin(key) || !cfg.allowsPeerFeatures(key) {
-		t.Fatal("the temporarily admitted peer did not get feature defaults")
+	if cfg.AllowsTunJoin(key) || !cfg.allowsPeerFeatures(key) {
+		t.Fatal("temporarily admitted peers should be denied TUN by default")
 	}
-	if err := cfg.SetTunPermission(key, false); err != nil {
+	if err := cfg.SetTunPermission(key, true); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.AllowsTunJoin(key) || !cfg.allowsPeerFeatures(key) {
-		t.Fatal("TUN override should also apply to temporary approvals")
+	if !cfg.AllowsTunJoin(key) {
+		t.Fatal("TUN grant should apply to temporary approvals")
 	}
 }
 

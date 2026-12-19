@@ -197,7 +197,7 @@ func TestSameAccountPublishedForwardRoundTrip(t *testing.T) {
 	r, err := a.api.DirectConnect(a.ctx, &pb.DirectConnectRequest{Addr: b.udp})
 	must(t, r, err)
 	grants, err := a.api.GetPeerPermissions(a.ctx, &pb.GetPeerPermissionsRequest{PublicKey: b.pub})
-	if err != nil || len(grants.GetGrants()) != 1 || grants.Grants[0].Capability != JettyNat.CapabilityTunJoin {
+	if err != nil || len(grants.GetGrants()) != 2 || grants.Grants[0].Capability != JettyNat.CapabilityTunJoin || grants.Grants[1].Capability != JettyNat.CapabilityForwardAccess {
 		t.Fatalf("same-account permission defaults: %v, %v", grants, err)
 	}
 
@@ -335,8 +335,14 @@ func TestDesktopTLSAuthAndTCPRoundTrip(t *testing.T) {
 	r, e = a.api.DirectConnect(a.ctx, &pb.DirectConnectRequest{Addr: b.udp})
 	must(t, r, e)
 	grants, err := a.api.GetPeerPermissions(a.ctx, &pb.GetPeerPermissionsRequest{PublicKey: b.pub})
+	if err != nil || len(grants.GetGrants()) != 0 {
+		t.Fatalf("trusted peer should default to no feature access: %v, %v", grants, err)
+	}
+	r, e = a.api.SetPeerPermission(a.ctx, &pb.SetPeerPermissionRequest{PublicKey: b.pub, Capability: JettyNat.CapabilityTunJoin, Remove: false})
+	must(t, r, e)
+	grants, err = a.api.GetPeerPermissions(a.ctx, &pb.GetPeerPermissionsRequest{PublicKey: b.pub})
 	if err != nil || len(grants.GetGrants()) != 1 || grants.Grants[0].Capability != JettyNat.CapabilityTunJoin {
-		t.Fatalf("trusted peer TUN default: %v, %v", grants, err)
+		t.Fatalf("trusted peer TUN grant: %v, %v", grants, err)
 	}
 	r, e = a.api.SetPeerPermission(a.ctx, &pb.SetPeerPermissionRequest{PublicKey: b.pub, Capability: JettyNat.CapabilityTunJoin, Remove: true})
 	must(t, r, e)

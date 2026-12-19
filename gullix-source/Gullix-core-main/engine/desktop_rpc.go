@@ -49,16 +49,28 @@ func (s *CoreGrpcServer) GetPeerPermissions(_ context.Context, r *core_grpc.GetP
 	if permission.TunJoin {
 		response.Grants = append(response.Grants, &core_grpc.PeerPermissionGrant{Capability: JettyNat.CapabilityTunJoin})
 	}
+	if permission.ForwardAccess {
+		response.Grants = append(response.Grants, &core_grpc.PeerPermissionGrant{Capability: JettyNat.CapabilityForwardAccess})
+	}
 	return response, nil
 }
 
 func (s *CoreGrpcServer) SetPeerPermission(_ context.Context, r *core_grpc.SetPeerPermissionRequest) (*core_grpc.BaseResponse, error) {
-	if r == nil || r.GetCapability() != JettyNat.CapabilityTunJoin || r.Network != "" || r.Protocol != "" || r.PortStart != 0 || r.PortEnd != 0 {
+	if r == nil || r.Network != "" || r.Protocol != "" || r.PortStart != 0 || r.PortEnd != 0 {
 		return nil, status.Error(codes.InvalidArgument, "权限请求参数无效")
 	}
 	cfg := s.coreMgr.GetConfig()
-	if err := cfg.SetTunPermission(r.PublicKey, !r.Remove); err != nil {
-		return nil, status.Error(codes.InvalidArgument, err.Error())
+	switch r.GetCapability() {
+	case JettyNat.CapabilityTunJoin:
+		if err := cfg.SetTunPermission(r.PublicKey, !r.Remove); err != nil {
+			return nil, status.Error(codes.InvalidArgument, err.Error())
+		}
+	case JettyNat.CapabilityForwardAccess:
+		if err := cfg.SetForwardAccess(r.PublicKey, !r.Remove); err != nil {
+			return nil, status.Error(codes.InvalidArgument, err.Error())
+		}
+	default:
+		return nil, status.Error(codes.InvalidArgument, "不支持的能力")
 	}
 	cfg.EnforcePeerPermissions(r.PublicKey)
 	return &core_grpc.BaseResponse{Success: true}, nil
