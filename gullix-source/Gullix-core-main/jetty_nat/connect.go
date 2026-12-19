@@ -13,6 +13,9 @@ import (
 var (
 	ErrTargetNotFound = errors.New("未找到目标")
 	ErrPeerNetwork    = errors.New("网络连接失败")
+	// ErrNoLighthouse marks a transient startup/discovery condition where no
+	// authenticated discovery peer is connected yet.
+	ErrNoLighthouse = errors.New("本机没有可用的灯塔")
 )
 
 // connectTarget 分派已验证的连接目标，公钥发现失败时尝试自动中继。

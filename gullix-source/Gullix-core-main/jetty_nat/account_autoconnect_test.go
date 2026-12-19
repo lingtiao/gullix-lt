@@ -3,6 +3,7 @@ package JettyNat
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -311,5 +312,93 @@ func TestAccountPeerRefreshTriggersAutoConnectCallback(t *testing.T) {
 	case <-triggered:
 	case <-time.After(2 * time.Second):
 		t.Fatal("account peer refresh did not trigger auto-connect callback")
+	}
+}
+func TestAccountAutoConnectorRetriesAfterNoLighthouse(t *testing.T) {
+	peer := accountTestKey('a')
+	var mu sync.Mutex
+	attempts := 0
+	online := false
+	done := make(chan error, 2)
+	connector := &accountAutoConnector{
+		now:            time.Now,
+		retryAfter:     45 * time.Second,
+		attemptTimeout: time.Second,
+		enabled:        func() bool { return true },
+		peers:          func() map[string]string { return map[string]string{peer: "laptop"} },
+		isOnline: func(string) bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return online
+		},
+		connect: func(context.Context, string) error {
+			mu.Lock()
+			attempts++
+			current := attempts
+			mu.Unlock()
+			if current == 1 {
+				return fmt.Errorf("公钥连接与自动中继均失败: %w", errors.Join(
+					fmt.Errorf("%w：%w，无法查找目标设备", ErrPeerNetwork, ErrNoLighthouse),
+					errors.New("自动中继：没有同时直连本机和目标的可用中继"),
+				))
+			}
+			mu.Lock()
+			online = true
+			mu.Unlock()
+			return nil
+		},
+		onDone: func(_ string, err error) { done <- err },
+	}
+	if got := connector.trigger(t.Context()); got != 1 {
+		t.Fatalf("expected first attempt, got %d", got)
+	}
+	if err := <-done; err == nil || !errors.Is(err, ErrNoLighthouse) {
+		t.Fatalf("expected transient no-lighthouse failure, got %v", err)
+	}
+	// The lighthouse connection trigger must be able to retry immediately;
+	// startup ordering must not hide the peer behind the 45s cooldown.
+	if got := connector.trigger(t.Context()); got != 1 {
+		t.Fatalf("transient lighthouse absence must not apply cooldown, got %d attempts", got)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("retry after lighthouse became available failed: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if attempts != 2 || !online {
+		t.Fatalf("expected two attempts and online peer, got attempts=%d online=%v", attempts, online)
+	}
+}
+
+func TestDiscoveryConnectionTriggersAccountAutoConnect(t *testing.T) {
+	peer := accountTestKey('a')
+	lighthouse := accountTestKey('b')
+	cfg := &AppConfig{
+		Key:               KeyConfig{PublicKey: accountTestKey('1')},
+		Whitelist:         map[string]string{lighthouse: "@lighthouse: test"},
+		accountPeers:      map[string]string{peer: "laptop"},
+		accountPeersUntil: time.Now().Add(time.Minute),
+	}
+	m := &NatInfoManager{Config: cfg, Ctx: t.Context()}
+	m.accountAutoConnectOnce.Do(func() {})
+	done := make(chan struct{}, 1)
+	m.accountAutoConnect = &accountAutoConnector{
+		now:        time.Now,
+		enabled:    func() bool { return true },
+		peers:      m.accountPeerSnapshot,
+		isExcluded: m.excludedFromAccountAutoConnect,
+		connect:    func(context.Context, string) error { done <- struct{}{}; return nil },
+	}
+	m.triggerAccountAutoConnectOnConnect(peer)
+	select {
+	case <-done:
+		t.Fatal("ordinary peer connection must not trigger account auto-connect")
+	case <-time.After(80 * time.Millisecond):
+	}
+	m.triggerAccountAutoConnectOnConnect(lighthouse)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("discovery connection did not trigger account auto-connect")
 	}
 }

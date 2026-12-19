@@ -468,6 +468,7 @@ func (m *NatInfoManager) register(conn *quic.Conn, mod int, master *Info, path *
 	logger.Sugar.Infof("设备连接已建立 | 名称=%q | 公钥=%s | 中继=%s", info.Name, info.PublicKey, info.relayPubKey)
 	go info.watchConn(conn)
 	SendNewConnectCh(info)
+	m.triggerAccountAutoConnectOnConnect(info.PublicKey)
 
 	if !m.Config.IsDiscoveryPeer(info.PublicKey) {
 		his := ExtractToHistory(info)
@@ -661,7 +662,7 @@ func (m *NatInfoManager) toPubKeyConnect(parent context.Context, pubKey string, 
 		return fmt.Errorf("尝试连接目标地址失败：%w", dialFailure)
 	}
 	if len(candidates) == 0 {
-		return fmt.Errorf("%w：本机没有可用的灯塔，无法查找目标设备", ErrPeerNetwork)
+		return fmt.Errorf("%w：%w，无法查找目标设备", ErrPeerNetwork, ErrNoLighthouse)
 	}
 	if missing == len(candidates) {
 		return fmt.Errorf("%w：已查询的灯塔中没有该设备，可能是公钥有误或设备未上线", ErrTargetNotFound)

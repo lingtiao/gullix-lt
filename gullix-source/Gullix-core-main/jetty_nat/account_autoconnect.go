@@ -2,6 +2,7 @@ package JettyNat
 
 import (
 	"context"
+	"errors"
 	"os"
 	"sort"
 	"strings"
@@ -123,9 +124,12 @@ func (c *accountAutoConnector) attempt(parent context.Context, key string) {
 	cancel()
 	c.mu.Lock()
 	delete(c.inFlight, key)
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrNoLighthouse) {
 		c.cooldown[key] = c.clock().Add(c.retryDelay())
 	} else {
+		// A peer is not at fault when the core has no discovery lighthouse
+		// connected yet. The connection-established trigger retries promptly
+		// instead of hiding the peer behind the full retry cooldown.
 		delete(c.cooldown, key)
 	}
 	c.mu.Unlock()
@@ -185,6 +189,18 @@ func (m *NatInfoManager) triggerAccountAutoConnect() {
 		return
 	}
 	m.accountAutoConnectRunner().trigger(ctx)
+}
+
+// triggerAccountAutoConnectOnConnect retries deferred same-account peers once
+// a discovery lighthouse becomes available. Startup account-peers refresh can
+// complete before the lighthouse handshake; without this trigger, a transient
+// no-lighthouse failure would wait for the next 30s peer refresh (and the
+// connector cooldown) before retrying.
+func (m *NatInfoManager) triggerAccountAutoConnectOnConnect(key string) {
+	if m == nil || m.GetConfig() == nil || !m.GetConfig().IsDiscoveryPeer(key) {
+		return
+	}
+	m.triggerAccountAutoConnect()
 }
 
 func (m *NatInfoManager) accountAutoConnectRunner() *accountAutoConnector {
