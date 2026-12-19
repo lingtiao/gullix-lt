@@ -709,6 +709,10 @@ extension _Dialogs on _GullixShellState {
                 const SizedBox(height: 8),
                 accountPeerBadge(),
               ],
+              if (d.friend) ...[
+                const SizedBox(height: 8),
+                statusPill(c.tr('好友设备', 'Friend device'), blue),
+              ],
               const SizedBox(height: 20),
               if (d.address.isNotEmpty)
                 detailLine(c.tr('设备地址', 'Device address'), d.address),
@@ -817,7 +821,7 @@ extension _Dialogs on _GullixShellState {
           ),
         ),
         actions: [
-          if (d.accountPeer && !d.online)
+          if ((d.accountPeer || d.friend) && !d.online)
             TextButton(
               onPressed: c.connected && !c.busy
                   ? () {

@@ -591,21 +591,43 @@ extension _Pages on _GullixShellState {
   List<Device> orderedDevices() {
     final accountPeers = Map.of(c.gateway.accountPeers)
       ..remove(c.snapshot.publicKey);
+    final knownKeys = <String>{};
     final list = [
       for (final d in c.snapshot.devices)
         if (accountPeers.remove(d.key) case final name?)
-          d.withAccountName(name)
+          (knownKeys.add(d.key), d.withAccountName(name)).$2
         else
-          d,
+          (knownKeys.add(d.key), d).$2,
       for (final peer in accountPeers.entries)
-        Device(
-          name: peer.value,
-          key: peer.key,
-          address: '',
-          status: 'unconnected',
-          accountPeer: true,
-        ),
+        (knownKeys.add(peer.key),
+                Device(
+                  name: peer.value,
+                  key: peer.key,
+                  address: '',
+                  status: 'unconnected',
+                  accountPeer: true,
+                ))
+            .$2,
     ];
+    final friendDevices = <String, FriendDevice>{};
+    for (final devices in c.friendDevices.values) {
+      for (final device in devices) {
+        friendDevices[device.publicKey] = device;
+      }
+    }
+    for (final entry in friendDevices.entries) {
+      if (!knownKeys.contains(entry.key)) {
+        list.add(
+          Device(
+            name: entry.value.name,
+            key: entry.key,
+            address: '',
+            status: 'unconnected',
+            friend: true,
+          ),
+        );
+      }
+    }
     list.sort((a, b) {
       final fa = c.favorites.contains(a.key), fb = c.favorites.contains(b.key);
       if (fa != fb) return fa ? -1 : 1;
@@ -1022,6 +1044,10 @@ extension _Pages on _GullixShellState {
                             const SizedBox(height: 8),
                             accountPeerBadge(),
                           ],
+                          if (d.friend) ...[
+                            const SizedBox(height: 8),
+                            statusPill(c.tr('好友设备', 'Friend device'), blue),
+                          ],
                           const SizedBox(height: 19),
                           Row(
                             children: [
@@ -1052,7 +1078,7 @@ extension _Pages on _GullixShellState {
                                 ),
                               ),
                               const Spacer(),
-                              if (d.accountPeer && !d.online)
+                              if ((d.accountPeer || d.friend) && !d.online)
                                 TextButton(
                                   onPressed: c.connected && !c.busy
                                       ? () => perform(

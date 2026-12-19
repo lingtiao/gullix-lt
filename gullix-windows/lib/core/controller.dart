@@ -206,6 +206,8 @@ class AppController extends ChangeNotifier {
   bool _disposed = false, _refreshing = false;
   List<TrustRequestItem> pendingTrustRequests = const [];
   List<TrustRequestItem> outgoingTrustRequests = const [];
+  List<Friend> friends = const [];
+  Map<String, List<FriendDevice>> friendDevices = const {};
   final Set<String> _autoTrustedRequests = {};
   bool _friendPollBusy = false;
 
@@ -221,10 +223,26 @@ class AppController extends ChangeNotifier {
     try {
       final pending = await gateway.pendingTrustRequests();
       final outgoing = await gateway.outgoingTrustRequests();
-      final changed = _trustListKey(pending) != _trustListKey(pendingTrustRequests) ||
-          _trustListKey(outgoing) != _trustListKey(outgoingTrustRequests);
+      final nextFriends = await gateway.friendList();
+      final entries = await Future.wait(
+        nextFriends.map((friend) async {
+          try {
+            return MapEntry(friend.id, await gateway.friendDevices(friend.id));
+          } catch (_) {
+            return MapEntry(friend.id, const <FriendDevice>[]);
+          }
+        }),
+      );
+      final nextDevices = Map<String, List<FriendDevice>>.fromEntries(entries);
+      final friendKey = _friendKey(nextFriends, nextDevices);
+      final changed =
+          _trustListKey(pending) != _trustListKey(pendingTrustRequests) ||
+          _trustListKey(outgoing) != _trustListKey(outgoingTrustRequests) ||
+          friendKey != _friendKey(friends, friendDevices);
       pendingTrustRequests = pending;
       outgoingTrustRequests = outgoing;
+      friends = nextFriends;
+      friendDevices = nextDevices;
       for (final item in outgoing) {
         if (item.status != 'accepted' ||
             item.toDeviceKey.isEmpty ||
@@ -248,6 +266,13 @@ class AppController extends ChangeNotifier {
 
   static String _trustListKey(List<TrustRequestItem> items) =>
       items.map((i) => '${i.requestId}:${i.status}').join('|');
+
+  static String _friendKey(
+    List<Friend> friends,
+    Map<String, List<FriendDevice>> devices,
+  ) =>
+      '${friends.map((f) => '${f.id}:${f.username}').join(',')}|'
+      '${devices.values.expand((list) => list).map((d) => '${d.publicKey}:${d.name}').join(',')}';
   Future<void> initialize() async {
     try {
       _prefs = await SharedPreferences.getInstance();

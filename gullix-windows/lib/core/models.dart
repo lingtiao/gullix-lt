@@ -12,10 +12,11 @@ class Device {
     this.delay = '',
     this.relayKey = '',
     this.accountPeer = false,
+    this.friend = false,
   });
   final String name, key, address, status, tun, since, delay, relayKey;
   final int services;
-  final bool accountPeer;
+  final bool accountPeer, friend;
   Device withAccountName(String accountName) => Device(
     name: accountName,
     key: key,
@@ -27,6 +28,7 @@ class Device {
     delay: delay,
     relayKey: relayKey,
     accountPeer: true,
+    friend: friend,
   );
   bool get online =>
       status.toLowerCase() == 'connected' ||
