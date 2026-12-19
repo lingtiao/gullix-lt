@@ -1,0 +1,14 @@
+# Gullix OpenWrt gateway UCI configuration (schema v1).
+config gateway 'gateway'
+	option enabled '0'
+	option lan_if 'br-lan'
+	# list shared_lan '192.168.2.0/24'
+	# list shared_lan '192.168.10.0/24'
+	option masquerade '0'
+	option auto_route '1'
+
+config service 'service'
+	option prefix '/opt/gullix'
+	option data_dir '/var/lib/gullix'
+	option web_enabled '0'
+	option web_listen '127.0.0.1:8787'

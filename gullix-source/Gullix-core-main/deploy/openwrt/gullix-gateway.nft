@@ -1,5 +1,5 @@
 # Gullix OpenWrt/Linux gateway nftables template.
-# install.sh renders @LAN_IF@, @LAN_CIDR@ and @GULLIX_SUBNET@.
+# install.sh renders @LAN_IF@, @LAN_CIDRS@ and @GULLIX_SUBNET@.
 #
 # On OpenWrt this file is installed as /etc/nftables.d/gullix-gateway.nft.
 # firewall4 includes /etc/nftables.d/*.nft inside "table inet fw4", so the
@@ -19,16 +19,16 @@
 #@TABLE_WRAP_END@
 chain gullix_gateway_forward {
     type filter hook forward priority filter - 10; policy accept;
-    meta nfproto ipv4 iifname "gx-*" oifname "@LAN_IF@" ip saddr @GULLIX_SUBNET@ ip daddr @LAN_CIDR@ tcp flags syn tcp option maxseg size set 1360
+    meta nfproto ipv4 iifname "gx-*" oifname "@LAN_IF@" ip saddr @GULLIX_SUBNET@ ip daddr @LAN_CIDRS@ tcp flags syn tcp option maxseg size set 1360
     meta nfproto ipv4 iifname "@LAN_IF@" oifname "gx-*" ip daddr @GULLIX_SUBNET@ tcp flags syn tcp option maxseg size set 1360
-    meta nfproto ipv4 iifname "gx-*" oifname "@LAN_IF@" ip saddr @GULLIX_SUBNET@ ip daddr @LAN_CIDR@ accept
+    meta nfproto ipv4 iifname "gx-*" oifname "@LAN_IF@" ip saddr @GULLIX_SUBNET@ ip daddr @LAN_CIDRS@ accept
     meta nfproto ipv4 iifname "@LAN_IF@" oifname "gx-*" ip daddr @GULLIX_SUBNET@ ct state established,related accept
     iifname "gx-*" drop
 }
 #@MASQUERADE_BEGIN@
 chain gullix_gateway_srcnat {
     type nat hook postrouting priority srcnat; policy accept;
-    meta nfproto ipv4 oifname "@LAN_IF@" ip saddr @GULLIX_SUBNET@ ip daddr @LAN_CIDR@ masquerade
+    meta nfproto ipv4 oifname "@LAN_IF@" ip saddr @GULLIX_SUBNET@ ip daddr @LAN_CIDRS@ masquerade
 }
 #@MASQUERADE_END@
 #@TABLE_WRAP_CLOSE_BEGIN@

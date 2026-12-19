@@ -4,6 +4,7 @@
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+. "$SCRIPT_DIR/gateway-common.sh"
 
 # ---- defaults (overridden by existing /etc/gullix/gateway.conf and CLI) ----
 PREFIX=/opt/gullix
@@ -11,6 +12,8 @@ DATA_DIR=/var/lib/gullix
 WEB_LISTEN=127.0.0.1:8787
 LAN_IF=br-lan
 LAN_CIDR=
+LAN_CIDRS=
+AUTO_ROUTE=1
 GULLIX_SUBNET=10.240.0.0/16
 GATEWAY_ENABLED=0
 MASQUERADE=0
@@ -23,11 +26,12 @@ ARG_PREFIX=
 ARG_DATA_DIR=
 ARG_NAME=
 ARG_LAN_IF=
-ARG_LAN_CIDR=
+ARG_LAN_CIDRS=
 ARG_GULLIX_SUBNET=
 ARG_GATEWAY=
 ARG_MASQ=
 ARG_WEB=
+ARG_WEB_LISTEN=
 ARG_ROOT=
 ARG_PLATFORM=
 ARG_BUNDLE=
@@ -66,6 +70,7 @@ Core options:
   --web                  Also install/enable the optional loopback Web console
                          (127.0.0.1:8787, admin password file mode 600, no echo)
   --no-web               Disable/remove the optional Web service on update
+  --web-listen ADDR      Loopback Web listen address (default 127.0.0.1:8787)
   --uninstall            Remove binaries, services, gateway rules and config.
                          Keeps DATA_DIR unless --purge-data is also given.
   --purge-data           With --uninstall: delete DATA_DIR (identity/password/logs)
@@ -75,8 +80,10 @@ Gateway firewall options:
                          rules (recommended: just route gx-* <-> configured LAN)
   --no-gateway           Disable/remove Gullix gateway nft/sysctl rules on update
   --lan-if IFACE         LAN bridge/interface (default br-lan)
-  --lan-cidr CIDR        LAN IPv4 subnet, REQUIRED with --gateway
-                         (for example 192.168.2.0/24). Only this subnet is routed.
+  --lan-cidr CIDR        LAN IPv4 subnet, REQUIRED with --gateway (repeatable for
+                         up to 8 non-overlapping CIDRs). Example: 192.168.2.0/24
+  --lan-cidrs LIST       Comma/space-separated LAN CIDRs (alternative to repeated
+                         --lan-cidr; up to 8, non-overlapping).
   --gullix-subnet CIDR   Gullix virtual subnet (default 10.240.0.0/16; pools are /24)
   --masquerade           Optional source NAT for gx-* -> LAN when the gateway is
                          not the LAN default gateway. Off by default. Has security
@@ -90,7 +97,7 @@ Staging/testing options:
 
 Examples:
   sh install.sh --gateway --lan-if br-lan --lan-cidr 192.168.2.0/24 --name LAN-B-GW
-  sh install.sh --gateway --lan-if br-lan --lan-cidr 192.168.2.0/24 --web
+  sh install.sh --gateway --lan-if br-lan --lan-cidr 192.168.2.0/24 --lan-cidr 192.168.10.0/24 --web
   sh install.sh --uninstall
   sh install.sh --uninstall --purge-data
 
@@ -117,8 +124,10 @@ while [ $# -gt 0 ]; do
 		--bundle=*) ARG_BUNDLE=${1#*=}; shift ;;
 		--lan-if) [ $# -ge 2 ] || die "--lan-if 需要参数"; ARG_LAN_IF=$2; shift 2 ;;
 		--lan-if=*) ARG_LAN_IF=${1#*=}; shift ;;
-		--lan-cidr) [ $# -ge 2 ] || die "--lan-cidr 需要参数"; ARG_LAN_CIDR=$2; shift 2 ;;
-		--lan-cidr=*) ARG_LAN_CIDR=${1#*=}; shift ;;
+		--lan-cidr) [ $# -ge 2 ] || die "--lan-cidr 需要参数"; ARG_LAN_CIDRS="$ARG_LAN_CIDRS $2"; shift 2 ;;
+		--lan-cidr=*) ARG_LAN_CIDRS="$ARG_LAN_CIDRS ${1#*=}"; shift ;;
+		--lan-cidrs) [ $# -ge 2 ] || die "--lan-cidrs 需要参数"; ARG_LAN_CIDRS="$ARG_LAN_CIDRS $(printf '%s' "$2" | tr ',' ' ')"; shift 2 ;;
+		--lan-cidrs=*) ARG_LAN_CIDRS="$ARG_LAN_CIDRS $(printf '%s' "${1#*=}" | tr ',' ' ')"; shift ;;
 		--gullix-subnet) [ $# -ge 2 ] || die "--gullix-subnet 需要参数"; ARG_GULLIX_SUBNET=$2; shift 2 ;;
 		--gullix-subnet=*) ARG_GULLIX_SUBNET=${1#*=}; shift ;;
 		--gateway) ARG_GATEWAY=1; shift ;;
@@ -126,6 +135,8 @@ while [ $# -gt 0 ]; do
 		--masquerade) ARG_MASQ=1; shift ;;
 		--no-masquerade) ARG_MASQ=0; shift ;;
 		--web) ARG_WEB=1; shift ;;
+		--web-listen) [ $# -ge 2 ] || die "--web-listen 需要参数"; ARG_WEB_LISTEN=$2; shift 2 ;;
+		--web-listen=*) ARG_WEB_LISTEN=${1#*=}; shift ;;
 		--no-web) ARG_WEB=0; shift ;;
 		--root) [ $# -ge 2 ] || die "--root 需要参数"; ARG_ROOT=$2; shift 2 ;;
 		--root=*) ARG_ROOT=${1#*=}; shift ;;
@@ -164,19 +175,42 @@ if [ -f "$CONF" ]; then
 	. "$CONF"
 fi
 
+# Backward compatibility with old single-LAN gateway.conf.
+if [ -z "${LAN_CIDRS:-}" ] && [ -n "${LAN_CIDR:-}" ]; then
+	LAN_CIDRS=$LAN_CIDR
+fi
+# UCI is the canonical OpenWrt config source when present. CLI flags below
+# override it for this install; values are written back to UCI.
+UCI_FILE=$(tp /etc/config/gullix)
+read_uci_gateway "$UCI_FILE" || true
+if [ "${UCI_PRESENT:-0}" = "1" ]; then
+	GATEWAY_ENABLED=$UCI_GATEWAY_ENABLED
+	LAN_IF=$UCI_LAN_IF
+	MASQUERADE=$UCI_MASQUERADE
+	LAN_CIDRS=$UCI_SHARED_LAN
+	AUTO_ROUTE=$UCI_AUTO_ROUTE
+	PREFIX=$UCI_PREFIX
+	DATA_DIR=$UCI_DATA_DIR
+	WEB_ENABLED=$UCI_WEB_ENABLED
+	WEB_LISTEN=$UCI_WEB_LISTEN
+fi
 # CLI overrides.
 [ -n "$ARG_PREFIX" ] && PREFIX=$ARG_PREFIX
 [ -n "$ARG_DATA_DIR" ] && DATA_DIR=$ARG_DATA_DIR
 [ -n "$ARG_LAN_IF" ] && LAN_IF=$ARG_LAN_IF
-[ -n "$ARG_LAN_CIDR" ] && LAN_CIDR=$ARG_LAN_CIDR
+[ -n "$ARG_LAN_CIDRS" ] && LAN_CIDRS=$ARG_LAN_CIDRS
 [ -n "$ARG_GULLIX_SUBNET" ] && GULLIX_SUBNET=$ARG_GULLIX_SUBNET
 [ -n "$ARG_GATEWAY" ] && GATEWAY_ENABLED=$ARG_GATEWAY
+if [ "$EXPLICIT_NO_GATEWAY" = "1" ]; then LAN_CIDRS=; fi
 if [ "$ARG_GATEWAY" = "0" ] && [ -z "$ARG_MASQ" ]; then
 	MASQUERADE=0
 fi
 [ -n "$ARG_MASQ" ] && MASQUERADE=$ARG_MASQ
 [ -n "$ARG_WEB" ] && WEB_ENABLED=$ARG_WEB
-WEB_LISTEN=127.0.0.1:8787
+[ -n "$ARG_WEB_LISTEN" ] && WEB_LISTEN=$ARG_WEB_LISTEN
+if [ "${UCI_PRESENT:-0}" != "1" ] && [ -f "$(tp "$DATA_DIR/config/gateway-settings.json")" ]; then
+	if grep -q '"auto_route"[[:space:]]*:[[:space:]]*false' "$(tp "$DATA_DIR/config/gateway-settings.json")" 2>/dev/null; then AUTO_ROUTE=0; else AUTO_ROUTE=1; fi
+fi
 
 case "$PREFIX" in
 	/*) ;;
@@ -275,17 +309,20 @@ valid_iface_name() {
 case "$GATEWAY_ENABLED" in 0|1) ;; *) die "GATEWAY_ENABLED 配置无效: $GATEWAY_ENABLED" ;; esac
 case "$MASQUERADE" in 0|1) ;; *) die "MASQUERADE 配置无效: $MASQUERADE" ;; esac
 case "$WEB_ENABLED" in 0|1) ;; *) die "WEB_ENABLED 配置无效: $WEB_ENABLED" ;; esac
+if [ -n "${LAN_CIDRS:-}" ]; then
+	if ! LAN_CIDRS=$(normalize_lan_cidrs "$LAN_CIDRS"); then
+		die "局域网共享网段配置无效（检查 CIDR、保留/TUN 网段重叠、重复或超过 8 条）"
+	fi
+fi
+set -- $LAN_CIDRS
+if [ $# -gt 0 ]; then LAN_CIDR=$1; else LAN_CIDR=; fi
 if [ "$GATEWAY_ENABLED" = "1" ]; then
 	valid_iface_name "$LAN_IF" || die "--lan-if 无效: $LAN_IF"
-	[ -n "$LAN_CIDR" ] || die "启用 --gateway 必须显式指定 --lan-cidr <LAN IPv4 CIDR>，例如 192.168.2.0/24"
-	is_ipv4_cidr "$LAN_CIDR" || die "--lan-cidr 不是有效的 IPv4 CIDR: $LAN_CIDR"
+	[ -n "$LAN_CIDRS" ] || die "启用 --gateway 必须显式指定至少一个 --lan-cidr <LAN IPv4 CIDR>（或 --lan-cidrs）"
 	is_ipv4_cidr "$GULLIX_SUBNET" || die "--gullix-subnet 不是有效的 IPv4 CIDR: $GULLIX_SUBNET"
 fi
 if [ "$MASQUERADE" = "1" ] && [ "$GATEWAY_ENABLED" != "1" ]; then
 	die "--masquerade 必须与 --gateway 一起使用"
-fi
-if [ "$GATEWAY_ENABLED" = "0" ] && [ -n "$LAN_CIDR" ]; then
-	is_ipv4_cidr "$LAN_CIDR" || die "--lan-cidr 不是有效的 IPv4 CIDR: $LAN_CIDR"
 fi
 if [ "$WEB_ENABLED" = "1" ]; then
 	case "$WEB_LISTEN" in
@@ -408,7 +445,10 @@ render_nft() {
 	masq=$3
 	tmpl="$SCRIPT_DIR/gullix-gateway.nft"
 	[ -f "$tmpl" ] || die "缺少 nft 模板: $tmpl"
-	awk -v wrap="$wrap" -v masq="$masq" '
+	lan_set="{ "
+	for _c in $LAN_CIDRS; do lan_set="$lan_set$_c, "; done
+	lan_set="${lan_set%, } }"
+	awk -v wrap="$wrap" -v masq="$masq" -v lan_set="$lan_set" -v lan_if="$LAN_IF" -v gullix_subnet="$GULLIX_SUBNET" '
 		/#@TABLE_WRAP_BEGIN@/ { if (wrap == 1) print "table inet gullix_gateway {"; next }
 		/#@TABLE_WRAP_END@/ { next }
 		/#@TABLE_WRAP_CLOSE_BEGIN@/ { if (wrap == 1) print "}"; next }
@@ -416,8 +456,8 @@ render_nft() {
 		/#@MASQUERADE_BEGIN@/ { skip = (masq == 0); next }
 		/#@MASQUERADE_END@/ { skip = 0; next }
 		skip { next }
-		{ print }
-	' "$tmpl" | sed -e "s|@LAN_IF@|$LAN_IF|g" -e "s|@LAN_CIDR@|$LAN_CIDR|g" -e "s|@GULLIX_SUBNET@|$GULLIX_SUBNET|g" > "$out"
+		{ gsub(/@LAN_IF@/, lan_if); gsub(/@LAN_CIDRS@/, lan_set); gsub(/@GULLIX_SUBNET@/, gullix_subnet); print }
+	' "$tmpl" > "$out"
 }
 
 validate_nft() {
@@ -555,17 +595,15 @@ remove_gateway_files() {
 # preserving a user's auto_route preference (default true).
 sync_gateway_settings() {
 	action=$1
-	cidr=${2:-}
+	cidrs=${2:-}
 	cfgdir="$(tp "$DATA_DIR/config")"
 	target="$cfgdir/gateway-settings.json"
 	mkdir -p "$cfgdir"
 	chmod 700 "$cfgdir" 2>/dev/null || true
 	auto_route=true
-	if [ -f "$target" ] && grep -q '"auto_route"[[:space:]]*:[[:space:]]*false' "$target" 2>/dev/null; then
-		auto_route=false
-	fi
+	if [ "$AUTO_ROUTE" = "0" ]; then auto_route=false; fi
 	if [ "$action" = "set" ]; then
-		body="{\"shared_lans\":[\"$cidr\"],\"auto_route\":$auto_route}"
+		body="{\"shared_lans\":$(lan_cidrs_json_array "$cidrs"),\"auto_route\":$auto_route}"
 	else
 		body="{\"shared_lans\":[],\"auto_route\":$auto_route}"
 	fi
@@ -609,6 +647,11 @@ if [ "$UNINSTALL" = "1" ]; then
 	done
 	rmdir "$(tp "$PREFIX")" 2>/dev/null || true
 	remove_file "$(tp /etc/gullix/gateway.conf)"
+	remove_file "$(tp /etc/config/gullix)"
+	remove_file "$(tp /usr/sbin/gullix-gateway-sync)"
+	remove_file "$(tp /usr/lib/gullix/gateway-common.sh)"
+	remove_file "$(tp /usr/lib/gullix/gullix-gateway.nft)"
+	rmdir "$(tp /usr/lib/gullix)" 2>/dev/null || true
 	if [ "$PURGE_DATA" = "1" ]; then
 		case "$DATA_DIR" in
 			/?*) rm -rf "$(tp "$DATA_DIR")" ;;
@@ -708,6 +751,13 @@ for bin in gullix-core gullix-init gullix-web gullix-tui; do
 		info "已安装 $PREFIX/$bin"
 	fi
 done
+# Gateway sync helper and nft template (used by UCI/LuCI and Web sync).
+mkdir -p "$(tp /usr/sbin)" "$(tp /usr/lib/gullix)"
+install_file "$SCRIPT_DIR/gullix-gateway-sync.sh" "$(tp /usr/sbin/gullix-gateway-sync)" 755
+mkdir -p "$(tp /usr/lib/gullix)"
+install_file "$SCRIPT_DIR/gateway-common.sh" "$(tp /usr/lib/gullix/gateway-common.sh)" 644
+install_file "$SCRIPT_DIR/gullix-gateway.nft" "$(tp /usr/lib/gullix/gullix-gateway.nft)" 644
+info "已安装网关同步助手 /usr/sbin/gullix-gateway-sync 与 nft 模板"
 
 # ---- identity: initialize only when missing; never overwrite ----
 if [ -f "$(tp "$DATA_DIR/config/core.ini")" ]; then
@@ -751,6 +801,8 @@ DATA_DIR='$DATA_DIR'
 WEB_LISTEN='$WEB_LISTEN'
 LAN_IF='$LAN_IF'
 LAN_CIDR='$LAN_CIDR'
+LAN_CIDRS='$LAN_CIDRS'
+AUTO_ROUTE='$AUTO_ROUTE'
 GULLIX_SUBNET='$GULLIX_SUBNET'
 GATEWAY_ENABLED='$GATEWAY_ENABLED'
 MASQUERADE='$MASQUERADE'
@@ -758,8 +810,13 @@ WEB_ENABLED='$WEB_ENABLED'
 EOF
 chmod 644 "$conf_tmp"
 mv -f "$conf_tmp" "$CONF"
+# Write canonical UCI config on OpenWrt/staging-OpenWrt installs.
+if [ "$PLATFORM" = "openwrt" ] || [ -f "$UCI_FILE" ]; then
+	write_uci_gateway "$UCI_FILE"
+	info "已写入 UCI 配置: /etc/config/gullix"
+fi
 if [ "$GATEWAY_ENABLED" = "1" ]; then
-	sync_gateway_settings set "$LAN_CIDR"
+	sync_gateway_settings set "$LAN_CIDRS"
 elif [ "$EXPLICIT_NO_GATEWAY" = "1" ] && [ -f "$(tp "$DATA_DIR/config/gateway-settings.json")" ]; then
 	sync_gateway_settings clear
 fi
@@ -824,7 +881,7 @@ if [ "$GATEWAY_ENABLED" = "1" ]; then
 	if [ "$MASQUERADE" = "1" ]; then
 		info "已启用可选 --masquerade（仅 gx 虚拟子网 -> LAN 网段）；C 将看到网关 LAN 地址，请确认安全影响"
 	else
-		info "默认未启用 NAT/出口：仅 gx-* <-> $LAN_IF ($LAN_CIDR) 转发；WAN 转发被拒绝"
+		info "默认未启用 NAT/出口：仅 gx-* <-> $LAN_IF ($LAN_CIDRS) 转发；WAN 转发被拒绝"
 	fi
 fi
 info "安装完成。PREFIX=$PREFIX DATA_DIR=$DATA_DIR PLATFORM=$PLATFORM"

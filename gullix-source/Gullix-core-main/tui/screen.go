@@ -167,7 +167,7 @@ func (m *terminal) header(c canvas) {
 		labels = append(labels, fmt.Sprintf(" %d %s ", i+1, name.render(l)))
 	}
 	if !c.drawTabs(rect{2, 4, c.w - 4, 1}, labels, m.page) {
-		c.text(2, 4, c.w-4, c.p.accent, l.format("[%d %s]    1–7 换页   ? 帮助", "[%d %s]    1–7 Pages   ? Help", m.page+1, pageNames[m.page].render(l)))
+		c.text(2, 4, c.w-4, c.p.accent, l.format("[%d %s]    1–8 换页   ? 帮助", "[%d %s]    1–8 Pages   ? Help", m.page+1, pageNames[m.page].render(l)))
 	}
 }
 
@@ -319,6 +319,16 @@ func (m *terminal) pageInfo() string {
 		if m.tabs[devicesPage] == 4 && m.discoveryLoading {
 			return l.text("正在探测候选灯塔", "Probing candidate lighthouses")
 		}
+	case routesPage:
+		if m.snapshot != nil {
+			if m.snapshot.routeUnsupported {
+				return l.text("核心不支持路由状态", "Core does not support route status")
+			}
+			if m.snapshot.routeProblem.zh != "" || m.snapshot.routeProblem.en != "" {
+				return l.text("路由状态读取失败", "Route status unavailable")
+			}
+		}
+		return l.text("按 r 刷新", "Press r to refresh")
 	}
 	if m.client == nil && m.snapshot != nil {
 		return l.text("已缓存 · 核心离线", "Cached · Core offline")
@@ -343,6 +353,11 @@ func (m *terminal) emptyHint() string {
 		return l.text("当前没有接入请求", "No pending access requests")
 	case topologyPage:
 		return l.text("暂无拓扑 · 按 r 查询", "No topology yet · Press r to query")
+	case routesPage:
+		if m.snapshot != nil && m.snapshot.routeUnsupported {
+			return l.text("此核心版本未提供路由状态", "This core version does not expose route status")
+		}
+		return l.text("暂无路由状态 · 按 r 刷新", "No route status yet · Press r to refresh")
 	}
 	return l.text("暂无记录", "No records yet")
 }

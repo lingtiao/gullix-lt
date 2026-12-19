@@ -463,7 +463,7 @@ MVP 可继续使用 JSON 文件 + 原子重命名，但建议直接使用 SQLite
 
 - Gullix 虚拟 IP 只分配给运行核心并启用 TUN 的端点（如主机 A、路由器 B）；**不给网关后方的普通主机分配虚拟 IP**。
 - 网关后方主机保持原有局域网 IP（如 `192.168.2.10`），通过路由与转发访问。
-- **Phase 1（P4）** 已通过 `deploy/openwrt/` 提供 OpenWrt/Linux 网关安装脚本、procd 服务、fw4/nftables 转发与 MSS 限制、可选 Web 和 Linux 客户端静态路由辅助脚本。**Phase 2（P5）** 已实现自动子网路由：网关共享 LAN 网段配置（`config/gateway-settings.json`，最多 8 条，安装脚本 `--lan-cidr` 同步）、通过已认证节点控制流的 `AdvertiseRoutes`/`RequestRoutes` 通告、客户端自动安装/清理 OS 路由、按对端+CIDR 的 `lan.route` 授权、冲突检测与 Linux Web / Windows Flutter UI 入口。
+- **Phase 1（P4）** 已通过 `deploy/openwrt/` 提供 OpenWrt/Linux 网关安装脚本、procd 服务、fw4/nftables 转发与 MSS 限制、可选 Web 和 Linux 客户端静态路由辅助脚本。**Phase 2（P5）** 已实现自动子网路由：网关共享 LAN 网段配置（`config/gateway-settings.json`，最多 8 条，安装脚本 `--lan-cidr` 同步）、通过已认证节点控制流的 `AdvertiseRoutes`/`RequestRoutes` 通告、客户端自动安装/清理 OS 路由、按对端+CIDR 的 `lan.route` 授权、冲突检测与 Linux Web / Windows Flutter UI 入口。**P6 产品化收尾**：OpenWrt 多共享 LAN（重复 `--lan-cidr`/`--lan-cidrs`，nft 集合、UCI list、gateway-settings 对齐）、`/etc/config/gullix` UCI schema（gateway/service）、`gullix-gateway-sync` 同步助手、LuCI 配置页、opkg `.ipk` 构建脚本与 Makefile 模板、TUI 第 8 页“路由”与 `:routes` 命令；仍未在真实 OpenWrt/LuCI 硬件实测。
 - 核心不提供 DHCP、DNS 或 NAT 功能，这些由路由器/系统负责。
 - 客户端 A 到网关 LAN 网段的路由默认由核心自动管理（同账号默认允许；跨账号/手动信任需逐网段 `lan.route` 授权；总开关 `auto_route` 默认开启）；仍保留手工 Windows 路由命令 / Linux `client-route.sh` 作为关闭自动路由时的兼容方式。
 - **Linux TUN 接口命名（P4 网关缺陷修复）**：Linux `IFNAMSIZ` 最长 15 字符；Phase 1 修复 `tun/OpenTun_linux.go`，把逻辑名 `gx-<hash>.gullix` 映射为合法接口名 `gx-<12位十六进制>`（空名字仍用内核默认，≤15 字符名字保持）。`/etc/hosts` 别名逻辑名不变。防火墙用 `iifname/oifname "gx-*"` 通配，不依赖固定接口名。
@@ -595,20 +595,20 @@ ip route add 192.168.2.0/24 via <B_TUN_IP> dev gx-<12位hex>
 - Phase 1 nft 规则只允许配置的 `gx-* ↔ LAN_IF` 与 LAN 网段转发，LAN 回程仅 `established,related`；其他从 `gx-*` 进入的转发（包括 WAN）被显式丢弃，默认不开启 MASQUERADE/默认路由/出口节点。
 - 网关核心以 root 运行（TUN/路由/防火墙所需）；可选 Web 仅监听 `127.0.0.1:8787`、口令文件 600、`--no-core-autostart` 不管理核心生命周期。
 - 子网路由、NAT、出口节点配置必须有明确开关与审计/文档说明，避免默认开放整个局域网；`--gateway` 必须显式给 `--lan-cidr`，`--masquerade` 默认关闭。
-- Phase 2 已实现地址段冲突检测（本机接口/系统路由/其他对端路由）、自动路由清理、按对端+CIDR 的 `lan.route` 授权与通告；对端伪造/未认证/未信任/未授权通告被忽略或拒绝。网关仅向已获准 `tun.join` 且 TUN 激活的对端通告；OpenWrt nft 仍只允许安装脚本配置的单一 LAN 网段，Web 修改共享网段不自动放开防火墙。
+- Phase 2 已实现地址段冲突检测（本机接口/系统路由/其他对端路由）、自动路由清理、按对端+CIDR 的 `lan.route` 授权与通告；对端伪造/未认证/未信任/未授权通告被忽略或拒绝。网关仅向已获准 `tun.join` 且 TUN 激活的对端通告；P6 起 OpenWrt nft/UCI/gateway-settings 支持多个共享 LAN（最多 8 条），Web 保存后调用 `gullix-gateway-sync --from-conf` 同步 gateway.conf/UCI/nft 并返回警告；未配置的网段/WAN 仍被 `iifname "gx-*" drop` 拒绝。
 
 ### 16.9 后续产品化需求（Fork）与 Phase 1/2 状态
 
 | 编号 | 需求 | 当前状态（Phase 1 + Phase 2） |
 | --- | --- | --- |
-| GW-1 | OpenWrt 打包：Makefile + opkg 包，按架构产出 amd64/arm64/armv7/x86，依赖 `kmod-tun`、`iproute2`、`ca-bundle` | 部分：提供 `deploy/openwrt/build-package.sh` tar.gz 部署包与架构检测/依赖检查；未提供 opkg Makefile 包 |
-| GW-2 | procd 初始化脚本与 UCI 配置（数据目录、激活服务地址、TUN、局域网子网、是否允许转发） | 部分：提供 procd `gullix-core`/`gullix-web` 脚本与 `/etc/gullix/gateway.conf` 配置、`install.sh`；未做 UCI 配置页面 |
+| GW-1 | OpenWrt 打包：Makefile + opkg 包，按架构产出 amd64/arm64/armv7/x86，依赖 `kmod-tun`、`iproute2`、`ca-bundle` | P6 实现：`build-ipk.sh` 生成标准 ar `.ipk`（control/data/conffiles/postinst/prerm），`Makefile` 提供 OpenWrt SDK 模板；无真实 opkg/SDK 构建环境，未实测真实安装 |
+| GW-2 | procd 初始化脚本与 UCI 配置（数据目录、激活服务地址、TUN、局域网子网、是否允许转发） | P6 实现：`/etc/config/gullix`（gateway/service）+ `gullix-gateway-sync` 同步 + LuCI 配置页/菜单/ACL；真实 OpenWrt/LuCI 渲染与提交未实测 |
 | GW-3 | 核心网关模式：为每个已信任对端配置可路由的局域网网段，自动添加/清理路由（`ip route`）与接口热插拔 | Phase 2 已实现：网关共享网段配置 + 自动通告 + 客户端自动安装/清理路由（经对端 TUN）；OpenWrt 防火墙仍按 Phase 1 配置 |
 | GW-4 | 子网路由通告：把本机直连私有网段通过控制面告知已信任对端并经对端授权后生效，替代手工静态路由 | Phase 2 已实现：`AdvertiseRoutes`/`RequestRoutes` + 同账号默认允许、跨账号 `lan.route` 逐网段授权 + 清理/冲突检测 |
 | GW-5 | 可选出口节点模式：策略路由默认出口 + 对端转发/NAT 检测 | 未实现（后续）；仅可选 LAN 回程 MASQUERADE，不做 WAN 出口/默认路由 |
-| GW-6 | 客户端/TUI 展示：本机 TUN IP、可发布网段、对端网段、转发状态与诊断 | 部分实现：Linux Web 设置/权限/状态、Windows Flutter 总开关/状态/逐网段权限；TUI 专用面板未做（用 Web 或命令行） |
+| GW-6 | 客户端/TUI 展示：本机 TUN IP、可发布网段、对端网段、转发状态与诊断 | P6 实现：Linux Web + Windows Flutter 总开关/状态/逐网段权限，TUI 第 8 页“路由”与 `:routes` 命令（TUN/共享 LAN/对端路由/自动路由开关）；老核心不支持时显示提示 |
 | GW-7 | 安全默认值：跨 Key 好友默认拒绝 TUN/子网访问，需按对端、按网段显式授权 | 已实现：跨 Key 需 `tun.join` + `lan.route` 逐 CIDR；同账号默认允许可逐 CIDR 拒绝；自动路由总开关默认开启；不安装默认路由 |
-| GW-8 | 自动化验证：两套 Linux 网络命名空间或虚拟机模拟 A/B/C，验证直连、路由转发、NAT、MSS 与断线清理 | Phase 1/2 均已在 BHF-b 隔离 netns + 真实核心/TUN/nft 验证（P4 转发/MSS/TUN 重建；P5 自动路由/授权/冲突/清理/重连）；真实 OpenWrt 硬件与真实 Windows↔OpenWrt 未实测 |
+| GW-8 | 自动化验证：两套 Linux 网络命名空间或虚拟机模拟 A/B/C，验证直连、路由转发、NAT、MSS 与断线清理 | Phase 1/2 均已在 BHF-b 隔离 netns + 真实核心/TUN/nft 验证（P4 转发/MSS/TUN 重建；P5 自动路由/授权/冲突/清理/重连）；P6 增加双共享 LAN netns 验证（两路由/两 LAN 主机/移除一条仅清理对应路由/无默认路由）；真实 OpenWrt 硬件与真实 Windows↔OpenWrt 未实测 |
 
 ### 16.10 验收标准（新增）
 

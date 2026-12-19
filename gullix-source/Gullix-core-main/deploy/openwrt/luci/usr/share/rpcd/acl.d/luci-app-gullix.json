@@ -1,0 +1,14 @@
+{
+  "luci-app-gullix": {
+    "description": "Grant access to the Gullix gateway configuration",
+    "read": {
+      "uci": [ "gullix" ]
+    },
+    "write": {
+      "uci": [ "gullix" ]
+    },
+    "exec": {
+      "file": [ "/usr/sbin/gullix-gateway-sync" ]
+    }
+  }
+}

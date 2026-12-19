@@ -22,11 +22,12 @@ const (
 	approvalsPage
 	activityPage
 	settingsPage
+	routesPage
 )
 
 var pageNames = [...]message{
 	tr("总览", "Overview"), tr("设备", "Devices"), tr("服务", "Services"), tr("拓扑", "Topology"),
-	tr("审批", "Approvals"), tr("活动", "Activity"), tr("设置", "Settings"),
+	tr("审批", "Approvals"), tr("活动", "Activity"), tr("设置", "Settings"), tr("路由", "Routes"),
 }
 
 type terminal struct {
@@ -62,8 +63,8 @@ type terminal struct {
 	updateCheckManual      bool
 	pendingUpdate          *tuiRelease
 	page                   int
-	tabs                   [7]int
-	filters                [7]string
+	tabs                   [8]int
+	filters                [8]string
 	selected               string
 	index, offset, visible int
 	notice                 message
@@ -576,7 +577,7 @@ func (m *terminal) handleKey(key *tcell.EventKey) {
 		m.requestRefresh()
 	case tcell.KeyRune:
 		switch r := key.Rune(); {
-		case r >= '1' && r <= '7':
+		case r >= '1' && r <= '8':
 			m.navigate(int(r - '1'))
 		case r == '?':
 			m.help()

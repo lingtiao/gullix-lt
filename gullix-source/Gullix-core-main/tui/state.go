@@ -13,6 +13,8 @@ import (
 	"time"
 
 	pb "core/core_grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type historyRow struct {
@@ -23,16 +25,20 @@ type historyRow struct {
 }
 
 type snapshot struct {
-	at        time.Time
-	view      *pb.GetViewInfoResponse
-	config    *pb.AppConfigDTO
-	peers     []*pb.InfoDTO
-	published []*pb.ForwardServerDTO
-	forwards  []*pb.ForwardDTO
-	blocked   map[string]string
-	ipv6      bool
-	history   []historyRow
-	issues    []message
+	at               time.Time
+	view             *pb.GetViewInfoResponse
+	config           *pb.AppConfigDTO
+	peers            []*pb.InfoDTO
+	published        []*pb.ForwardServerDTO
+	forwards         []*pb.ForwardDTO
+	blocked          map[string]string
+	ipv6             bool
+	history          []historyRow
+	issues           []message
+	routeStatus      *pb.RouteStatusResponse
+	routeSettings    *pb.RouteSettings
+	routeUnsupported bool
+	routeProblem     message
 }
 
 func (c *control) snapshot(ctx context.Context, dir string) (*snapshot, error) {
@@ -68,6 +74,22 @@ func (c *control) snapshot(ctx context.Context, dir string) (*snapshot, error) {
 	s.ipv6 = preferences.GetPreferIPv6()
 	s.history, err = readHistory(dir, s.config.GetPublicKey(), s.config.GetWhitelist())
 	note(tr("连接历史", "Connection history"), err)
+	statusRoute, routeErr := c.GetRouteStatus(ctx, &pb.NullRequest{})
+	if routeErr != nil {
+		if status.Code(routeErr) == codes.Unimplemented {
+			s.routeUnsupported = true
+		} else {
+			s.routeProblem = rpcMessage(routeErr)
+		}
+	} else {
+		s.routeStatus = statusRoute
+		s.routeSettings = statusRoute.GetSettings()
+		if settings, settingsErr := c.GetRouteSettings(ctx, &pb.NullRequest{}); settingsErr == nil && settings != nil {
+			s.routeSettings = settings
+		} else if settingsErr != nil && status.Code(settingsErr) != codes.Unimplemented {
+			s.routeProblem = rpcMessage(settingsErr)
+		}
+	}
 	return s, nil
 }
 

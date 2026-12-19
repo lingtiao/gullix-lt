@@ -37,8 +37,8 @@ Options:
 Output:
   DIR/Gullix-Gateway-VER-openwrt-ARCH.tar.gz containing a top-level directory
   with binaries renamed to gullix-core/gullix-init/(optional gullix-web/gullix-tui),
-  install.sh, gullix-core.init, gullix-web.init, gullix-gateway.nft,
-  client-route.sh and README.md.
+  install.sh, gullix-gateway-sync.sh, gateway-common.sh, gullix-core.init,
+  gullix-web.init, gullix-gateway.nft, client-route.sh and README.md.
 USAGE
 }
 
@@ -100,17 +100,20 @@ fi
 mkdir -p "$stage"
 trap 'rm -rf "$stage"' EXIT INT TERM
 
-for f in install.sh client-route.sh build-package.sh; do
+for f in install.sh client-route.sh build-package.sh gullix-gateway-sync.sh gateway-common.sh; do
 	[ -f "$SCRIPT_DIR/$f" ] || die "缺少部署文件: $SCRIPT_DIR/$f"
 	cp "$SCRIPT_DIR/$f" "$stage/$f"
 done
-chmod 755 "$stage/install.sh" "$stage/client-route.sh" "$stage/build-package.sh"
-for f in gullix-core.init gullix-web.init gullix-gateway.nft README.md; do
+chmod 755 "$stage/install.sh" "$stage/client-route.sh" "$stage/build-package.sh" "$stage/gullix-gateway-sync.sh"
+chmod 644 "$stage/gateway-common.sh"
+for f in gullix-core.init gullix-web.init gullix-gateway.nft gullix.config.default README.md; do
 	[ -f "$SCRIPT_DIR/$f" ] || die "缺少部署文件: $SCRIPT_DIR/$f"
 	cp "$SCRIPT_DIR/$f" "$stage/$f"
 done
 chmod 755 "$stage/gullix-core.init" "$stage/gullix-web.init"
-chmod 644 "$stage/gullix-gateway.nft" "$stage/README.md"
+chmod 644 "$stage/gullix-gateway.nft" "$stage/gullix.config.default" "$stage/README.md"
+cp -R "$SCRIPT_DIR/luci" "$stage/luci"
+cp "$SCRIPT_DIR/Makefile" "$SCRIPT_DIR/build-ipk.sh" "$stage/"
 cp "$core_src" "$stage/gullix-core"
 cp "$init_src" "$stage/gullix-init"
 chmod 755 "$stage/gullix-core" "$stage/gullix-init"

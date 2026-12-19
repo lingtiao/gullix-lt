@@ -32,7 +32,7 @@ func (m *terminal) filterBox() {
 func (m *terminal) help() {
 	l := m.prefs.Language
 	m.showText(l.text("Gullix 快捷键", "Gullix keyboard shortcuts"), []string{
-		l.text("1–7  切换总览、设备、服务、拓扑、审批、活动与设置", "1–7  Switch between Overview, Devices, Services, Topology, Approvals, Activity and Settings"),
+		l.text("1–8  切换总览、设备、服务、拓扑、审批、活动、设置与路由", "1–8  Switch between Overview, Devices, Services, Topology, Approvals, Activity, Settings and Routes"),
 		l.text("↑↓ / j k  移动     PgUp / PgDn  翻页     Enter  查看或操作", "↑↓ / j k  Move     PgUp / PgDn  Page     Enter  View or act"),
 		l.text("Tab / Shift+Tab  切换设备和服务的子页", "Tab / Shift+Tab  Switch between device or service tabs"),
 		l.text("a  新建或连接     f  筛选     r / Ctrl+R  刷新", "a  Add or connect     f  Filter     r / Ctrl+R  Refresh"),

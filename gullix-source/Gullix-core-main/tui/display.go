@@ -147,6 +147,8 @@ func (m *terminal) rows() []row {
 		}
 	case settingsPage:
 		rows = m.settingsRows()
+	case routesPage:
+		rows = m.routeRows()
 	}
 	if f := strings.ToLower(m.filters[m.page]); f != "" {
 		rows = slices.DeleteFunc(rows, func(r row) bool {

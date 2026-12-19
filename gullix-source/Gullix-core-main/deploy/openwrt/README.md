@@ -1,4 +1,4 @@
-# Gullix OpenWrt / Linux 局域网网关部署（Phase 1 + Phase 2 自动子网路由）
+# Gullix OpenWrt / Linux 局域网网关部署（Phase 1 + Phase 2 + P6 产品化收尾）
 
 本目录提供 OpenWrt 软路由 / 常驻 Linux 网关部署资料：让运行 Gullix 网关（B）的局域网（例如 `192.168.2.0/24`）通过 Gullix TUN 暴露给已建立连接且已获授权的远端节点（A），A 访问局域网内主机 C 时无需在 C 上安装 Gullix。
 
@@ -48,6 +48,15 @@ P4 Phase 1 对 `tun/OpenTun_linux.go` 做了最小修复：传给 `OpenTun/OpenP
 | `gullix-gateway.nft` | 网关 nftables 模板：OpenWrt 由 fw4 自动 include；普通 Linux 渲染为独立表 |
 | `client-route.sh` | Linux 客户端 A 的 Phase 1 静态路由辅助脚本（add/del/show） |
 | `build-package.sh` | 把已有静态二进制与本目录资料打包为 `Gullix-Gateway-<ver>-openwrt-<arch>.tar.gz` |
+| `gateway-common.sh` | UCI 解析/写入、LAN CIDR 校验（与核心规则一致的保留/TUN 重叠/上限检查）、JSON 辅助，由 install/sync 共用 |
+| `gullix-gateway-sync.sh` | 安装为 `/usr/sbin/gullix-gateway-sync`：UCI ↔ gateway.conf/gateway-settings.json/nft/sysctl 同步，校验 nft 并 reload fw4；支持 `--from-conf`、`--no-restart` |
+| `gullix.config.default` | `/etc/config/gullix` 的 UCI 默认配置（gateway/service 两节，作为 opkg conffile） |
+| `gullix-core.init` / `gullix-web.init` | procd 模板；核心启动前会调用 gateway-sync 同步 UCI 配置 |
+| `build-ipk.sh` | 用预编译静态二进制与本目录资料构建可验证的 OpenWrt `.ipk`（ar + control/data tar.gz） |
+| `Makefile` | OpenWrt SDK 包定义模板（`GULLIX_BIN_DIR` 指向预编译二进制目录） |
+| `test.sh` | BHF-b/本地可运行的 staging 安装、UCI 同步、nft 语法、ipk、LuCI 静态检查 |
+| `luci/` | LuCI JS 配置页、菜单与 rpcd ACL（OpenWrt 22.03+；未在真实 LuCI 硬件实测） |
+| `ipk/` 与 `client-route.sh` | ipk 构建辅助/客户端手工静态路由助手 |
 
 ## 3. 依赖与架构
 
@@ -77,6 +86,17 @@ sh build-package.sh --bin-dir /opt/build/out --version 0.7.5 --arch amd64 --out-
 
 得到 `Gullix-Gateway-0.7.5-openwrt-amd64.tar.gz`。也可以把二进制按 `gullix-core`、`gullix-init` 等名字和本目录脚本放在同一目录，直接在该目录运行 `install.sh`（脚本默认从自身所在目录读取二进制）。
 
+构建 OpenWrt opkg `.ipk`（无需 OpenWrt SDK；需 ar/tar/gzip）：
+
+```sh
+sh build-ipk.sh --bin-dir /opt/build/out --version 0.7.5 --arch amd64 --out-dir /opt/build/out
+# 输出 Gullix-Gateway-0.7.5-openwrt-amd64.ipk；control 的 Architecture 默认映射
+#   amd64 -> x86_64, arm64 -> aarch64_generic, armv7 -> arm_cortex-a7_neon-vfpv4
+# 可用 --opkg-arch 覆盖为目标固件架构。
+```
+
+OpenWrt SDK 包定义见 `Makefile`；将本目录作为包目录并把 `GULLIX_BIN_DIR` 指到对应架构的静态二进制目录（或直接用上面的 `.ipk`）。该 Makefile 使用外部预编译二进制，不在 SDK 内编译 Go 源码，因此没有在本机/真实 OpenWrt SDK 内执行完整 SDK 构建。
+
 ### 4.2 OpenWrt 安装
 
 在路由器 B 上以 root 运行（先解压并通过 scp 传到路由器临时目录）：
@@ -85,6 +105,9 @@ sh build-package.sh --bin-dir /opt/build/out --version 0.7.5 --arch amd64 --out-
 # 网关模式（推荐），显式指定 LAN 网桥和 LAN 网段
 sh install.sh --gateway --lan-if br-lan --lan-cidr 192.168.2.0/24 --name LAN-B-GW
 
+# 多共享 LAN（最多 8 个、不重叠；也可用 --lan-cidrs 逗号分隔）
+sh install.sh --gateway --lan-if br-lan --lan-cidr 192.168.2.0/24 --lan-cidr 192.168.10.0/24 --name LAN-B-GW
+
 # 同时启用可选 Web 控制台（仅 127.0.0.1:8787）
 sh install.sh --gateway --lan-if br-lan --lan-cidr 192.168.2.0/24 --name LAN-B-GW --web
 
@@ -92,14 +115,38 @@ sh install.sh --gateway --lan-if br-lan --lan-cidr 192.168.2.0/24 --name LAN-B-G
 sh install.sh --gateway --lan-if br-lan --lan-cidr 192.168.2.0/24 --masquerade
 ```
 
+`install.sh` 会在 OpenWrt 上同时写入 `/etc/config/gullix`（UCI）并与 `/etc/gullix/gateway.conf` 兼容；UCI 是 OpenWrt 侧配置源。更新安装读取现有 UCI（保留 `auto_route`/用户字段），也可在 LuCI “Gullix Gateway” 页面编辑后点击“Apply gateway rules”，或手工执行：
+
+```sh
+/usr/sbin/gullix-gateway-sync apply        # 读取 UCI -> gateway.conf/settings/nft/sysctl，reload fw4，必要时重启核心
+/usr/sbin/gullix-gateway-sync --from-conf --no-restart  # Web 更新 gateway.conf 后同步 UCI/nft
+```
+
+UCI schema（`/etc/config/gullix`）：
+
+```uci
+config gateway 'gateway'
+    option enabled '1'          # 0/1
+    option lan_if 'br-lan'
+    list shared_lan '192.168.2.0/24'
+    list shared_lan '192.168.10.0/24'  # 最多 8 条
+    option masquerade '0'
+    option auto_route '1'
+config service 'service'
+    option prefix '/opt/gullix'
+    option data_dir '/var/lib/gullix'
+    option web_enabled '0'
+    option web_listen '127.0.0.1:8787'
+```
+
 默认参数：`--prefix /opt/gullix`、`--data-dir /var/lib/gullix`、`--gullix-subnet 10.240.0.0/16`（核心从 `10.240.0.0/16` 中分配 `/24` 虚拟池）、`--lan-if br-lan`。安装脚本会：
 
 1. 校验传入二进制为静态 ELF 且架构匹配；校验依赖 `/dev/net/tun`、`ip`（缺失时给出 opkg 安装提示并失败）；检查可选 CA 包（缺失只警告）。
 2. 安装 `gullix-core`、`gullix-init` 及可选的 `gullix-web`/`gullix-tui` 到 `/opt/gullix`（原子替换，更新安装时先停止 procd 服务）。
 3. 仅在 `/var/lib/gullix/config/core.ini` 不存在时运行 `gullix-init --dir /var/lib/gullix [--name NAME]` 初始化身份；**已有身份绝不覆盖**。
-4. 写入 `/etc/gullix/gateway.conf`（安装/更新/卸载共享配置；权限 644，不含任何密钥）。
-5. 安装 `/etc/init.d/gullix-core`（procd），启用并启动；指定 `--web` 时生成 600 权限的随机 Web 管理员口令文件（只打印路径，不回显口令）并安装/启用 `/etc/init.d/gullix-web`。
-6. 指定 `--gateway` 时，写入 `/etc/sysctl.d/99-gullix-gateway.conf` 与 `/etc/nftables.d/gullix-gateway.nft`，立即开启 `net.ipv4.ip_forward=1` 并 reload fw4（备份/失败回滚见第 5 节）。
+4. 写入 `/etc/gullix/gateway.conf` 与 `/etc/config/gullix`（UCI，保留已有用户设置；权限 644，不含任何密钥）。
+5. 安装 `/usr/sbin/gullix-gateway-sync`、`/usr/lib/gullix/{gateway-common.sh,gullix-gateway.nft}`；安装 `/etc/init.d/gullix-core`（procd），启用并启动；指定 `--web` 时生成 600 权限的随机 Web 管理员口令文件（只打印路径，不回显口令）并安装/启用 `/etc/init.d/gullix-web`。
+6. 指定 `--gateway` 时写入多网段 nft 集合与 `/etc/sysctl.d/99-gullix-gateway.conf`，立即开启 `net.ipv4.ip_forward=1` 并 reload fw4（备份/失败回滚见第 5 节）；`--no-gateway`/卸载清空共享 LAN 并移除规则（保留 `auto_route` 偏好与数据目录）。
 
 安装完成后的激活流程（不在安装脚本内做，避免 Key 进入命令行历史/进程列表）：
 
@@ -137,9 +184,9 @@ gullix-init --dir /var/lib/gullix --account activate
 ```nft
 chain gullix_gateway_forward {
     type filter hook forward priority filter - 10; policy accept;
-    meta nfproto ipv4 iifname "gx-*" oifname "br-lan" ip saddr 10.240.0.0/16 ip daddr 192.168.2.0/24 tcp flags syn tcp option maxseg size set 1360
+    meta nfproto ipv4 iifname "gx-*" oifname "br-lan" ip saddr 10.240.0.0/16 ip daddr { 192.168.2.0/24, 192.168.10.0/24 } tcp flags syn tcp option maxseg size set 1360
     meta nfproto ipv4 iifname "br-lan" oifname "gx-*" ip daddr 10.240.0.0/16 tcp flags syn tcp option maxseg size set 1360
-    meta nfproto ipv4 iifname "gx-*" oifname "br-lan" ip saddr 10.240.0.0/16 ip daddr 192.168.2.0/24 accept
+    meta nfproto ipv4 iifname "gx-*" oifname "br-lan" ip saddr 10.240.0.0/16 ip daddr { 192.168.2.0/24, 192.168.10.0/24 } accept
     meta nfproto ipv4 iifname "br-lan" oifname "gx-*" ip daddr 10.240.0.0/16 ct state established,related accept
     iifname "gx-*" drop
 }
@@ -150,7 +197,7 @@ chain gullix_gateway_forward {
 - `gx-*` 匹配所有 Gullix TUN 接口（见 1.1 的 `gx-<12位hex>`），不依赖启动顺序或固定 hash 全名。
 - 只允许 **Gullix 虚拟子网 → 配置的 LAN 网段** 的新流转发（`gullix → lan`）。
 - LAN 回程仅允许 **已建立/相关** 流量（`ct state established,related`，`lan → gullix` 必要回程）。局域网主机主动发起进入 Gullix 的新连接默认不放行；这样的访问不是 Phase 1 目标。
-- 规则只匹配配置的 `LAN_IF` 与 `LAN_CIDR`（`--lan-if` / `--lan-cidr`）；`--gateway` 必须显式给 `--lan-cidr`，不会默认放行全部私网。
+- 规则只匹配配置的 `LAN_IF` 与共享 LAN 集合（`--lan-if` / 重复 `--lan-cidr` 或 `--lan-cidrs`；最多 8 个不重叠网段）；`--gateway` 必须显式给出至少一个网段，不会默认放行全部私网。
 - **最后的 `iifname "gx-*" drop`** 拒绝所有其他从 Gullix TUN 进入的转发流量，包括 WAN 出站和未配置的其他接口，防止把网关误变成出口节点/路由器。
 - **TCP MSS clamping**：TUN MTU 为 1400，规则对 `gx ↔ LAN` 的 TCP SYN/SYN-ACK 将 MSS 设为 1360（1400 - 20 IP - 20 TCP，等效于 `set rt mtu` 在 TUN MTU 1400 下的结果），避免大包因隧道 MTU 卡住。若你修改核心 TUN MTU，需要同步调整模板里的 1360。
 - 规则位于 `priority filter - 10`，在 fw4 默认 forward 规则之前接受/丢弃对应流量；不匹配 `gx-*` 的其他流量继续交给 fw4 原有规则处理，不会破坏现有防火墙。
@@ -318,7 +365,7 @@ nc -vz 192.168.2.10 22
 
 ```sh
 # 卸载：停止/禁用并删除 procd 服务，移除 nft/sysctl 规则并 reload fw4，
-# 删除 /opt/gullix 下的本包二进制与 /etc/gullix/gateway.conf；
+# 删除 /opt/gullix 下的本包二进制、/etc/gullix/gateway.conf 与 /etc/config/gullix；
 # 保留 /var/lib/gullix、Web 口令、日志与备份目录
 sh install.sh --uninstall
 
@@ -392,12 +439,21 @@ sh install.sh --uninstall --purge-data
 
 - Go 单测覆盖：网段规范化/拒绝非法与保留网段/上限/重叠；同账号默认允许与逐网段拒绝；跨账号默认拒绝、授予、撤销、`tun.join` 必需；通告解析过滤无效网段；安装/幂等/更新/清理；自动路由总开关；冲突（接口/系统路由/其他对端）；对端离线/TUN 关闭/核心停止清理且不误删外部路由；Linux/Windows 路由命令生成与 `route print`/`ip route` 解析；Web API 校验与 `gateway.conf` 同步。
 - BHF-b 真实隔离 netns 验证（P5）：见 `docs/END_TO_END_VERIFICATION.md` 第 10 节（自动路由成功、跨账号未授权拒绝、授权/撤销、冲突、非法 CIDR、配置移除/恢复、TUN 关闭/恢复、断开/重连清理与恢复、无默认路由/WAN 不可达）。
-- **未实测边界**：真实 OpenWrt 硬件（真实固件 procd/fw4）、真实 Windows 非管理员环境无法执行 Wintun/路由冒烟（实际 Windows 路由与 TUN 联动待管理员手工验证）、真实 Windows↔OpenWrt 双机全流程、macOS。
+- **未实测边界**：真实 OpenWrt 硬件（真实固件 procd/fw4、LuCI 页面实际渲染/提交）、真实 Windows 非管理员环境无法执行 Wintun/路由冒烟（实际 Windows 路由与 TUN 联动待管理员手工验证）、真实 Windows↔OpenWrt 双机全流程、macOS。
+- **P6 更新（本轮）**：OpenWrt 多共享 LAN（最多 8 条）写入 UCI/gateway-settings/nft；`gullix-gateway-sync` 与 LuCI 配置页；opkg `.ipk` 构建路径与 Makefile 模板；TUI 专用“路由”页（TUN/共享 LAN/每对端路由状态、自动路由开关、`:routes` 命令）；Web 多网段 gateway.conf 同步与同步助手调用；详见第 13 节。
+- **仍未实现**：真实 OpenWrt/LuCI 硬件实测、真实 opkg 安装（本机无 opkg/OpenWrt SDK 环境）、Windows 真机路由冒烟、出口节点/全流量 WAN、DNS/DHCP 产品化、macOS。
 
 ## 12. 后续未实现项
 
 - 出口节点/全流量模式（把整机流量经网关出 WAN）、NAT 产品化配置；DNS/DHCP 转发。
-- OpenWrt opkg/Makefile 打包与 UCI 页面（当前提供 tar.gz + procd/配置文件）。
 - 真实 OpenWrt 硬件、真实 Windows↔OpenWrt 双机手工验收。
 - 自动子网发现（无需网关显式配置的网段发现）与更细粒度主机的客户端侧访问策略。
 - macOS 支持。
+
+## 13. P6：OpenWrt 产品化收尾
+
+- **多共享 LAN**：`--lan-cidr` 可重复，或 `--lan-cidrs a,b`；UCI `list shared_lan` 最多 8 条，核心 `gateway-settings.json` 与 nft 集合一致。`--no-gateway`/`--uninstall` 清空 `shared_lans` 并保留 `auto_route`。校验与核心一致（IPv4、保留/TUN 10.240.0.0/16 重叠、重复/互相重叠、超 8 条、默认路由拒绝）。
+- **UCI/LuCI**：`/etc/config/gullix` 为 OpenWrt 侧源配置；`gullix-gateway-sync` 在 procd 核心启动前同步，手工/LuCI 修改后可执行 `apply`；Web 保存路由设置后调用 `--from-conf --no-restart` 并返回同步警告。LuCI 文件位于 `luci/`，需要 `luci-base`/rpcd UCI ACL；因无真实 OpenWrt 环境，本轮仅做 JS/JSON 语法与静态路径检查，需在真实 LuCI 上复验。
+- **opkg/ipk**：`build-ipk.sh` 产出标准 ar `.ipk`（`debian-binary`、`control.tar.gz`、`data.tar.gz`），`control` 含 kmod-tun/ip-full/ca-bundle/firewall4/luci-base 依赖与架构映射，`conffiles=/etc/config/gullix`，`postinst` 不自动创建身份/不激活账号，`prerm` 停止/禁用服务并移除规则。`Makefile` 为 OpenWrt SDK 模板；无真实 opkg 安装测试。
+- **TUI**：新增第 8 页“路由/Routes”与 `:routes` 命令：TUN 状态/接口/IP、auto_route、共享 LAN、每对端路由（授权/安装/状态/错误/更新时间）及自动路由开关（保留 shared_lans）；老核心不支持 RPC 时显示明确提示。TUI 单测覆盖行/详情/空状态/不可用回退。
+- **验证**：`test.sh` 覆盖多 LAN staging 安装、重叠拒绝、UCI auto_route 保留、`--from-conf` 同步、nft 语法、no-gateway、ipk 归档、卸载数据保留、LuCI JS/JSON；BHF-b netns 多 LAN 真实验证（两条自动路由/两 LAN 主机可达/移除一条只清对应路由/剩余可达/无默认路由/WAN 不可达）见 `docs/END_TO_END_VERIFICATION.md` 第 11 节。

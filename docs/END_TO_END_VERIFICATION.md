@@ -419,3 +419,48 @@ node test.js
 - 同账号默认允许由 Go 单测覆盖；真实 netns 使用跨账号手动信任 + `tun.join` + `lan.route` 授权验证（未在本轮启动隔离账户服务构造同账号真实连接）。
 - 未实现：出口节点/全流量 WAN、NAT 产品化、DNS/DHCP、自动网段发现、host 级客户端访问控制、TUI 专用路由面板、opkg Makefile/UCI 页面、macOS。
 - `auto_route` 关闭或手动路由模式仍兼容 `client-route.sh`/`route add`；自动路由管理器不会覆盖已有外部路由，冲突在 Web/客户端状态中显示；Windows 路由采用非持久 `store=active`，核心/接口清理时移除，重启后依赖自动重新通告恢复。
+
+## 11. P6 OpenWrt 产品化收尾验证
+
+### 11.1 实现范围
+
+- OpenWrt 多共享 LAN：`install.sh` 支持重复 `--lan-cidr` 与 `--lan-cidrs`（最多 8 条、规范化/拒绝默认、保留、TUN 10.240.0.0/16 重叠、重复/互相重叠）；`gateway-settings.json` 的 `shared_lans`、UCI `list shared_lan` 与 nft 匿名集合 `ip daddr { ... }` 一致；`--no-gateway`/`--uninstall` 清空共享 LAN 并保留 `auto_route`。
+- UCI/LuCI：`/etc/config/gullix`（gateway/service 两节，包含 enabled/lan_if/shared_lan/masquerade/auto_route/prefix/data_dir/web_enabled/web_listen）；`gullix-gateway-sync` 安装为 `/usr/sbin/gullix-gateway-sync`，支持 UCI apply 与 `--from-conf` 同步 gateway.conf/UCI/gateway-settings/nft/sysctl，nft 校验与 fw4 reload；procd 核心启动前调用同步；Web 保存路由设置后调用 `--from-conf --no-restart` 并在失败/缺失时返回警告。LuCI 页面（`htdocs/luci-static/resources/view/gullix/gateway.js`）、菜单与 rpcd ACL 源文件已加入，未在真实 LuCI 上实测。
+- opkg/ipk：新增 `build-ipk.sh`（ar + `debian-binary` + `control.tar.gz` + `data.tar.gz`；control 依赖、架构映射、conffiles=/etc/config/gullix、postinst/prerm 语法检查）和 `Makefile` 模板；包内包含核心/init/Web(可选)/TUI(可选) 二进制、procd 脚本、sync 助手、common/nft、默认 UCI、LuCI 文件；不自动创建身份或激活账号；prerm 停止/禁用服务并移除 nft/sysctl；卸载默认保留 `/var/lib/gullix`。
+- TUI：新增第 8 页“路由/Routes”与 `:routes`、`:auto-route on/off` 命令；显示 TUN 状态/接口/虚拟 IP、auto_route、共享 LAN、每对端路由（对端/网段/网关/IP/接口/授权/安装/状态/详情/更新时间），支持切换 auto_route（保留 shared_lans）与手动刷新；旧核心返回 Unimplemented 时显示“不支持”提示。
+- 文档：更新 `deploy/openwrt/README.md`、`docs/FRIEND_TRUST_DESIGN.md` 第 16 章状态表；未实现项保持明确（出口节点/全流量 WAN、DNS/DHCP、真实 OpenWrt/LuCI 硬件、真实 opkg 安装、Windows 真机、macOS）。
+
+### 11.2 脚本 / staging / 打包 / nft 验证（BHF-b）
+
+环境：BHF-b（Ubuntu 22.04 root，Go 1.27.0）；使用 `/opt/build/out` 静态二进制和 staging root（`--root`，不触碰真实 OpenWrt 系统/生产服务）。
+
+| 验证项 | 结果 |
+| --- | --- |
+| shell 语法 | `install.sh`、`gullix-gateway-sync.sh`、`gateway-common.sh`、`build-ipk.sh`、`build-package.sh`、`client-route.sh` 的 `sh -n` 与 `busybox sh -n` 通过 |
+| 多 LAN staging 安装 | `--gateway --lan-cidr 192.168.2.0/24 --lan-cidr 192.168.10.0/24` 写入 UCI 两条 `shared_lan`、`gateway-settings.json` 两个网段、nft `ip daddr { 192.168.2.0/24, 192.168.10.0/24 }` |
+| UCI 校验与更新 | 重叠网段安装失败且不写配置；UCI `auto_route='0'` 更新安装后保留，并同步到 `gateway-settings.json` |
+| `gullix-gateway-sync` | 安装后的 helper（含相对库/模板路径）可执行；`--from-conf` 从 gateway.conf 更新 UCI/settings/nft；`apply` 从 UCI 应用；nft `-c -f` 对 fw4 片段校验通过 |
+| no-gateway / uninstall | `--no-gateway` 清空 `shared_lans` 并移除 nft/sysctl；`--uninstall` 移除服务/UCI/二进制/规则，保留数据目录 |
+| ipk | `build-ipk.sh` 生成 `Gullix-Gateway-0.7.5-openwrt-amd64.ipk`；`ar t` 含 `debian-binary/control.tar.gz/data.tar.gz`；control 元数据、conffiles、postinst/prerm 语法检查通过；未做真实 opkg 安装 |
+| LuCI 静态检查 | `node --check` 通过 gateway.js；menu/ACL JSON 解析通过；未在真实 LuCI 渲染/提交 |
+| 自动化脚本 | 新增 `deploy/openwrt/test.sh` 跑通上述 staging/打包/语法检查（`ALL OPENWRT STAGING TESTS PASSED`） |
+
+### 11.3 BHF-b 真实 netns 多 LAN 自动路由验证
+
+环境：BHF-b root；独立 network namespaces `p6a`（客户端 A）、`p6b`（网关 B，`br-lan` 同时配置 192.168.2.1/24 与 192.168.10.1/24）、`p6c1`（192.168.2.10/24）、`p6c2`（192.168.10.10/24）；A/B 通过 veth 直连（10.10.0.1 ↔ 10.10.0.2）；真实 `gullix-core-linux` + `gullix-web-linux`（`--no-core-autostart`）；临时身份/数据目录；手动信任 + 显式 `tun.join`（跨账号手动 trust 场景）；B 的 nft 由 `install.sh --root <staging> --platform linux --gateway --lan-if br-lan --lan-cidr ... --lan-cidr ...` 生成并加载；`/etc/hosts` 用 private mount namespace 隔离；未连接生产灯塔/激活服务。
+
+| 验证项 | 结果 |
+| --- | --- |
+| 双 LAN 自动路由 | B Web `POST /api/routes/settings` 设置两个 shared LAN；A 对每个 CIDR 授予 `lan.route` 后，无需手工路由，OS/API 自动出现两条经 B TUN IP 的路由（`192.168.2.0/24`、`192.168.10.0/24`） |
+| 两个 LAN 主机可达 | A ping C1（192.168.2.10）与 C2（192.168.10.10）均 3/3 成功（脚本中按 1 包验证通过）；无 NAT 时 C 端可见 A 的 TUN 源 IP（继承 P5 验证） |
+| 移除一个共享 LAN | B 改为仅 `192.168.2.0/24` 后，A 仅保留该路由并删除 `192.168.10.0/24`；C2 不可达、C1 仍可达 |
+| 未配置/WAN 安全 | A 路由表无默认路由；ping 198.51.100.1 失败；B nft 末尾 `iifname "gx-*" drop` 仍生效 |
+| 清理 | 测试结束停止临时核心/Web，删除 namespaces/veth/bridge；BHF-b 主机 `/etc/hosts` 未修改；临时 `/tmp/p6netns` 已删除；未触碰生产 `gullix-activation`/Nginx/灯塔 |
+| 未实测 | 真实 OpenWrt 固件 procd/fw4/LuCI、真实 opkg 安装、真实 Windows↔OpenWrt 双机与 Windows 真机 Wintun/路由冒烟 |
+
+### 11.4 Go / Flutter 回归
+
+- BHF-b `go test -count=1 ./tui ./web` 通过；`go test -count=1 ./...` 结果见最终交付报告。
+- TUI 新增 `tui/routes_test.go`（路由行/详情/空状态/不支持回退、自动路由切换保留 shared_lans 的模型/命令路径）。
+- Web 新增 `web/routes_test.go`（单/多 LAN gateway.conf 更新、同步助手调用、缺失助手警告、清空同步）。
+- 本轮未修改 Flutter/Windows 安装包；共享核心与 TUI/Web 变更不改变 Windows 客户端既有协议/权限语义。

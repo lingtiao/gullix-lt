@@ -82,6 +82,8 @@ var commands = []command{
 		preset(tr("本机监听地址（如 0.0.0.0:8080 或 [::]:8080）", "Local listen address (e.g. 0.0.0.0:8080 or [::]:8080)"), "127.0.0.1:8080"),
 	}},
 	{"close-forward", tr("停止服务映射", "Stop service mapping"), true, []field{peerInput, input(tr("映射名称", "Mapping name"))}},
+	{"routes", tr("查看对端局域网路由状态", "Show peer LAN route status"), false, nil},
+	{"auto-route", tr("设定自动安装对端局域网路由", "Set automatic peer LAN route installation"), false, []field{toggleInput}},
 	{"forward-blocklist", tr("转发地址黑名单", "Forwarding address blocklist"), false, nil},
 	{"set-forward-blocklist", tr("编辑转发地址黑名单", "Edit forwarding address blocklist"), true, []field{{
 		label:    tr("IP 或 CIDR，逗号分隔。留空可清空名单。", "IP addresses or CIDR ranges, separated by commas. Leave blank to clear the list."),
@@ -309,6 +311,29 @@ func execute(ctx context.Context, host *localCore, c *control, name string, args
 		return set(c.OpenForward(ctx, &pb.OpenForwardRequest{TargetName: args[0], ForwardName: args[1], ListenAddr: address}))
 	case "close-forward":
 		return set(c.StopOnForwardServer(ctx, &pb.StopOnForwardServerRequest{InfoName: args[0], ForwardName: args[1]}))
+	case "routes":
+		status, err := c.GetRouteStatus(ctx, &pb.NullRequest{})
+		if err != nil {
+			return result, err
+		}
+		settings, settingsErr := c.GetRouteSettings(ctx, &pb.NullRequest{})
+		if settingsErr != nil {
+			settings = status.GetSettings()
+		}
+		result.detail = routeStatusMessages(status, settings)
+		result.message = tr("路由状态已读取", "Route status loaded")
+		return result, nil
+	case "auto-route":
+		enabled, err := onOff(args[0])
+		if err != nil {
+			return result, err
+		}
+		settings, err := c.GetRouteSettings(ctx, &pb.NullRequest{})
+		if err != nil {
+			return result, err
+		}
+		settings.AutoRoute = enabled
+		return set(c.SetRouteSettings(ctx, settings))
 	case "forward-blocklist":
 		blocklist, err := c.GetForwardBlockedAddresses(ctx, &pb.NullRequest{})
 		if err != nil {

@@ -1,0 +1,13 @@
+{
+  "admin/services/gullix": {
+    "title": "Gullix Gateway",
+    "order": 90,
+    "action": {
+      "type": "view",
+      "path": "gullix/gateway"
+    },
+    "depends": {
+      "acl": [ "luci-app-gullix" ]
+    }
+  }
+}

@@ -24,6 +24,11 @@ start_service() {
 		log "missing identity config: $DATA_DIR/config/core.ini (run gullix-init first)"
 		return 1
 	}
+	# Bring UCI/LuCI gateway settings (shared LANs, nft/sysctl) in sync before
+	# the core starts, so the core advertises the current LAN CIDRs.
+	if [ -x /usr/sbin/gullix-gateway-sync ]; then
+		/usr/sbin/gullix-gateway-sync apply --no-restart >/dev/null 2>&1 || log "gateway-sync failed"
+	fi
 	procd_open_instance
 	procd_set_param command "$PREFIX/gullix-core" --data-dir "$DATA_DIR" --no-pause
 	# Restart after crashes, but cap repeated failures (threshold 3600s, timeout 5s, retry 10).
