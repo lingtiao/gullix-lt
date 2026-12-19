@@ -31,6 +31,111 @@ systemctl --user status gullix-core.service
 
 V3s 开机服务在后台等待 UTC 系统时间达到 2026 年 1 月 1 日，再生成本地控制证书并开始监听。有效的 RTC 时间可用于离线启动。如果 RTC 从 1970 年开始，服务会留在等待状态，直到系统校时或收到停止信号。
 
+## Web 管理界面（Linux 节点）
+
+Linux 节点包同时包含 `gullix-web`，无 GUI 环境可直接用浏览器管理节点。默认只监听本机回环地址 `127.0.0.1:8787`，通过核心现有的本地 TLS gRPC 控制接口操作核心，并通过 `gullix-init` 的 arguments 数组（非 shell）执行账号、好友、分享码、信任与解绑操作；所有前端 HTML/CSS/JS 均内嵌在二进制中，不依赖 Node/npm/CDN。
+
+### 启动与管理员口令
+
+```sh
+# 直接运行（默认数据目录 ~/.local/share/gullix 或当前身份目录）
+gullix-web --data-dir "$HOME/.local/share/gullix"
+
+# 指定监听地址
+gullix-web --data-dir "$HOME/.local/share/gullix" --listen 127.0.0.1:8787
+```
+
+- 管理口令优先读取环境变量 `GULLIX_WEB_PASSWORD`；未设置时读取 `<数据目录>/config/web-admin-password`（可用 `--password-file` 或 `GULLIX_WEB_PASSWORD_FILE` 覆盖）。
+- 使用安装脚本 `install.sh --service` 时会自动生成 32 字节随机口令文件（权限 600，若已存在不覆盖），脚本和日志只显示文件路径、不显示口令值。手工部署可执行：
+  ```sh
+  umask 077
+  openssl rand -hex 32 > "$HOME/.local/share/gullix/config/web-admin-password"
+  chmod 600 "$HOME/.local/share/gullix/config/web-admin-password"
+  cat "$HOME/.local/share/gullix/config/web-admin-password"   # 仅在本机读取，用于登录
+  ```
+- 口令文件不存在或为空、且未设置环境变量时，`gullix-web` 会拒绝启动并提示创建口令文件。口令不会写入仓库、日志、HTML、响应或 URL；登录后使用 HttpOnly + SameSite=Strict 会话 Cookie，POST 请求校验 Origin/Referer 与 CSRF Token，登录失败按来源 IP 限速。
+- 可选配置文件：`<数据目录>/config/gullix-web.json`，支持 `listen`、`allow_remote`、`password_file`、`core_bin`、`init_bin`、`core_addr`、`no_core_autostart`。优先级：命令行参数 > 环境变量（`GULLIX_WEB_LISTEN`、`GULLIX_WEB_ALLOW_REMOTE`、`GULLIX_WEB_PASSWORD_FILE`、`GULLIX_CORE_BIN`、`GULLIX_INIT_BIN`、`GULLIX_CORE_ADDR`、`GULLIX_WEB_NO_CORE_AUTOSTART`）> 配置文件 > 默认值。
+- 常用参数：`--data-dir`、`--listen`、`--allow-remote`、`--password-file`、`--core-bin`、`--init-bin`、`--core-addr`、`--no-core-autostart`、`--config`、`--version`。
+
+### 核心生命周期
+
+- 启动时优先附加已有核心；若核心未运行且未指定 `--no-core-autostart`，`gullix-web` 会在确认控制端口未被占用后启动独立核心进程（`gullix-core --data-dir DIR --no-pause`，不使用 `--managed`），并等待控制接口就绪。
+- 已在运行的核心直接附加，不会启动第二个核心；控制端口被其他进程占用但 gRPC 尚未就绪时返回冲突错误，避免竞态重复启动。
+- 页面提供“启动核心 / 停止核心 / 重启核心”。停止核心通过核心 `CloseCore` 释放现有连接、转发与 TUN，Web 管理界面保持运行；关闭浏览器不会停止核心。若核心由 systemd 等外部服务管理，停止/重启后的拉起由该服务决定，推荐搭配 `gullix-core.service` 使用。
+- 核心日志位于 `<数据目录>/logs/core.log`；Web 启动核心的 stdout/stderr 位于 `logs/web-core.log`。页面“日志与活动”可查看脱敏后的核心日志与 Web 管理操作记录（不记录口令、激活 Key、分享码明文、token、PassKey 或 TLS 私钥）。
+
+### systemd 用户服务与日志
+
+`install.sh --service --name NODE` 会生成并启动：
+
+- `gullix-core.service`（核心）
+- `gullix-web.service`（Web 管理界面，默认 `--listen 127.0.0.1:8787`）
+- `<数据目录>/config/web-admin-password`（权限 600）
+
+```sh
+systemctl --user status gullix-core.service gullix-web.service
+systemctl --user restart gullix-web.service
+journalctl --user -u gullix-web -f
+journalctl --user -u gullix-core -f
+loginctl enable-linger "$USER"   # 可选：未登录时仍保持用户服务运行
+```
+
+包内另附 `gullix-web.service` 单元示例（按实际安装前缀/数据目录调整路径）。修改 `config/gullix-web.json`、`--listen` 或口令来源后需重启 `gullix-web.service`。
+
+### 远程访问（安全步骤）
+
+默认只监听回环地址。远程浏览器推荐以下两种方式之一，不要把管理端口直接明文暴露到公网：
+
+1. **SSH 隧道（最简单、无需改监听）**
+   ```sh
+   ssh -L 8787:127.0.0.1:8787 user@node.example.com
+   # 本地浏览器打开 http://127.0.0.1:8787/
+   ```
+2. **HTTPS 反向代理 + 保持回环监听**：Nginx 示例：
+   ```nginx
+   server {
+       listen 443 ssl http2;
+       server_name gullix.example.com;
+       ssl_certificate     /etc/letsencrypt/live/gullix.example.com/fullchain.pem;
+       ssl_certificate_key /etc/letsencrypt/live/gullix.example.com/privkey.pem;
+       location / {
+           proxy_pass http://127.0.0.1:8787;
+           proxy_http_version 1.1;
+           proxy_set_header Host $host;
+           proxy_set_header X-Forwarded-Proto $scheme;
+           proxy_set_header X-Real-IP $remote_addr;
+           proxy_read_timeout 120s;
+       }
+   }
+   ```
+   Caddy 示例：
+   ```
+   gullix.example.com {
+       reverse_proxy 127.0.0.1:8787
+   }
+   ```
+   反向代理必须保留 `Host` 请求头（Origin/Referer 同源校验依赖它）；HTTPS 终止时建议设置 `X-Forwarded-Proto: https`，让会话 Cookie 带 `Secure`。建议在代理层增加访问限制或 VPN/防火墙白名单。
+3. **直接监听非回环地址**（不推荐）：必须显式启用：
+   ```sh
+   gullix-web --data-dir "$HOME/.local/share/gullix" --listen 0.0.0.0:8787 --allow-remote
+   ```
+   启动日志会打印警告。请自行配置防火墙限制来源，并通过 TLS 反向代理访问；不要在不可信网络上直接使用明文 HTTP 登录。
+
+### 管理功能范围
+
+- **概览**：核心生命周期按钮、连接状态与版本、设备名/公钥、网络诊断、TUN 状态、在线设备数、活跃/已发布转发数、账号服务地址概要。
+- **设备**：核心设备列表（在线/离线/同账号/好友/信任/拉黑/灯塔标记）、按公钥或 host:port 连接、断开/重连/移除、信任/移除信任、拉黑/解除拉黑、设备权限（TUN 开关、允许访问全部已发布服务、细规则 Network/Protocol/PortStart/PortEnd 增删；全局转发目标黑名单始终优先）。
+- **好友与信任**：账号激活状态（`check`）、激活/重新激活（Key 仅作为 stdin 传给 `gullix-init --account activate`，不作为命令行参数）、解绑当前激活 Key、好友申请列表与同意/拒绝、输入好友激活 Key、解除好友、查看好友设备并发起信任请求、分享码生成（明文仅创建响应返回一次，不落盘/不记日志）、列表/吊销/加入、信任请求待处理（接受并信任/接受一次/拒绝/拉黑）与已发出/取消。
+- **服务与转发**：本机发布服务（IP/协议/端口/备注）、删除已发布、活跃转发列表与停止、本机访问映射、转发目标黑名单。
+- **设置**：TUN 开关、同账号自动连接开关（`config/auto-connect-same-account`）、账号服务地址（`config/account-service-url` 并注入 CLI/新核心环境变量）、自定义灯塔手动添加/移除（写入核心 `@lighthouse:` 信任并发起连接；**不包含**自动目录发现、延迟探测或托管中继配置）、systemd/自启提示。
+- **日志与活动**：核心日志、Web 启动核心日志、Web 管理操作活动记录。
+- 账号类操作在进程内串行化，避免并发写 `account.json` 与设备认证状态；失败保留 `account.json` 的语义与 `gullix-init` 一致。
+- 所有影响核心/账号的 POST 均要求认证、Origin/Referer 校验、CSRF Token 与输入校验；危险操作在界面二次确认。核心 PassKey、TLS 证书/私钥、`account.json`/token、完整激活 Key、分享码明文等敏感数据不会返回给浏览器；公开接口只返回安全子集。
+
+### 构建
+
+`deploy/node/build-release.ps1` 的 Linux 目标会自动在节点包中构建并打包 `gullix-web`（与 `gullix-core`、`gullix-init`、`gullix-tui` 一起交付），`install.sh`、`install-v3s.sh`、`package.py`、`package-v3s.py` 已包含 `gullix-web`。Windows 目标不变。
+
 ## 界面语言 / Interface language
 
 在 Windows 或 Linux 中按 `7` 打开设置，选中 **界面语言** 后按 Enter，选择 **简体中文** 或 **English**。切换即时生效，并保存在当前数据目录的 `config/tui.json` 中。也可以直接运行 `:language zh-CN` 或 `:language en`。

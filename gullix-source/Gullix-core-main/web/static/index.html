@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Gullix 节点管理</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div id="loginView" class="login-wrap">
+    <form id="loginForm" class="login-card">
+      <div class="brand large"><span class="brand-dot"></span><div><strong>Gullix</strong><div class="muted small">本地节点管理控制台</div></div></div>
+      <h1>管理员登录</h1>
+      <p class="muted">请输入管理员口令。口令仅通过请求体提交，登录后使用 HttpOnly 会话 Cookie，不会出现在网址、页面源码或日志中。</p>
+      <label for="loginPassword">管理员口令</label>
+      <input id="loginPassword" name="password" type="password" autocomplete="current-password" placeholder="管理员口令" required>
+      <button type="submit" id="loginButton" class="primary wide">登录</button>
+      <div id="loginError" class="error"></div>
+      <p class="muted small">口令来源：环境变量 <code>GULLIX_WEB_PASSWORD</code>，或数据目录下的 <code>config/web-admin-password</code> 文件。</p>
+    </form>
+  </div>
+
+  <div id="appView" class="app hidden">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-dot"></span><div><strong>Gullix</strong><div class="muted small">节点管理控制台</div></div></div>
+      <nav id="nav" class="nav">
+        <button type="button" class="nav-btn active" data-page="overview">概览</button>
+        <button type="button" class="nav-btn" data-page="devices">设备</button>
+        <button type="button" class="nav-btn" data-page="friends">好友与信任</button>
+        <button type="button" class="nav-btn" data-page="services">服务与转发</button>
+        <button type="button" class="nav-btn" data-page="settings">设置</button>
+        <button type="button" class="nav-btn" data-page="logs">日志与活动</button>
+      </nav>
+      <div class="sidebar-foot">
+        <div id="corePill" class="pill">核心状态检查中</div>
+        <button type="button" id="logoutBtn" class="ghost small">退出登录</button>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h2 id="pageTitle">概览</h2>
+          <div id="pageSubtitle" class="muted small"></div>
+        </div>
+        <div class="top-actions">
+          <button type="button" id="refreshBtn" class="secondary">刷新</button>
+        </div>
+      </header>
+      <div id="globalBanner" class="banner hidden"></div>
+      <section id="overviewPage" class="page"></section>
+      <section id="devicesPage" class="page hidden"></section>
+      <section id="friendsPage" class="page hidden"></section>
+      <section id="servicesPage" class="page hidden"></section>
+      <section id="settingsPage" class="page hidden"></section>
+      <section id="logsPage" class="page hidden"></section>
+    </main>
+  </div>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-action="modal-close"></div>
+    <div class="modal-card" id="modalCard"></div>
+  </div>
+  <div id="toast" class="toast hidden" role="status"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -57,8 +57,10 @@ try {
     $name = if ($os -eq 'windows') { "Gullix-TUI-$Version-$platform" } else { "Gullix-node-$Version-$platform" }
     $stage = Join-Path $output $name
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
-    foreach ($target in @(@('gullix-core','.'), @('gullix-init','./cmd/init'), @('gullix-tui','./cmd'))) {
-      $flags = if ($target[0] -eq 'gullix-tui') { "-s -w -X main.version=$Version" } else { '-s -w' }
+    $binaries = @(@('gullix-core','.'), @('gullix-init','./cmd/init'), @('gullix-tui','./cmd'))
+    if ($os -eq 'linux') { $binaries += ,@('gullix-web','./cmd/web') }
+    foreach ($target in $binaries) {
+      $flags = if ($target[0] -eq 'gullix-tui' -or $target[0] -eq 'gullix-web') { "-s -w -X main.version=$Version" } else { '-s -w' }
       & $Go build -trimpath -ldflags $flags -o (Join-Path $stage ($target[0] + $suffix)) $target[1]
       if ($LASTEXITCODE -ne 0) { throw "Build failed: $platform $($target[0])" }
     }
@@ -81,6 +83,7 @@ try {
       $package = Join-Path $output "$name-Setup.exe"
     } else {
       Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install.sh') -Destination $stage -Force
+      Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'gullix-web.service') -Destination $stage -Force
       if ($arch -eq 'armv7') {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install-v3s.sh'), (Join-Path $PSScriptRoot 'S95gullix') -Destination $stage -Force
       }

@@ -30,7 +30,7 @@ def ar(entries):
 
 
 def build(source, version, destination):
-    binaries = [(source / name) for name in ('gullix-core', 'gullix-init', 'gullix-tui')]
+    binaries = [(source / name) for name in ('gullix-core', 'gullix-init', 'gullix-tui', 'gullix-web')]
     installed_size = sum(p.stat().st_size for p in binaries) // 1024 + 16
     control = f'''Package: gullix-v3s
 Version: {version}

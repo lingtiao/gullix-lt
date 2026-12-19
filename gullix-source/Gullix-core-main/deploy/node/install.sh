@@ -44,7 +44,7 @@ case "$(uname -s):$(uname -m)" in
     Linux:armv7l) arch=armv7 ;;
     *) printf 'Unsupported Linux architecture.\n' >&2; exit 1 ;;
 esac
-for binary in gullix-core gullix-init gullix-tui; do
+for binary in gullix-core gullix-init gullix-tui gullix-web; do
     [ -x "$pkg/$binary" ] || { printf 'Package is missing %s\n' "$binary" >&2; exit 1; }
 done
 if "$service"; then
@@ -61,7 +61,7 @@ if [ -e "$root/current" ] && [ ! -L "$root/current" ]; then
     printf 'Refusing to replace %s. Choose another --prefix.\n' "$root/current" >&2
     exit 1
 fi
-for binary in gullix-core gullix-init gullix-tui; do
+for binary in gullix-core gullix-init gullix-tui gullix-web; do
     existing=$bin/$binary
     if [ -e "$existing" ] || [ -L "$existing" ]; then
         [ "$(readlink -- "$existing" || true)" = "$root/current/$binary" ] || {
@@ -74,14 +74,14 @@ link=$release/current.next
 cleanup() {
     rm -f -- "$link"
     if [ "$(readlink -- "$root/current" || true)" != "$release" ]; then
-        rm -f -- "$release/gullix-core" "$release/gullix-init" "$release/gullix-tui" "$release/LICENSE"
+        rm -f -- "$release/gullix-core" "$release/gullix-init" "$release/gullix-tui" "$release/gullix-web" "$release/LICENSE"
         rmdir -- "$release" 2>/dev/null || true
     fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-for binary in gullix-core gullix-init gullix-tui; do
+for binary in gullix-core gullix-init gullix-tui gullix-web; do
     install -m 755 -- "$pkg/$binary" "$release/$binary"
 done
 install -m 644 -- "$pkg/LICENSE" "$release/LICENSE"
@@ -89,10 +89,11 @@ if ! version=$("$release/gullix-tui" --version); then
     printf 'Use the Gullix Linux %s archive for this machine.\n' "$arch" >&2
     exit 1
 fi
+"$release/gullix-web" --version >/dev/null || { printf 'Bundled gullix-web does not run on this machine.\n' >&2; exit 1; }
 if [ -n "$name" ] && [ ! -f "$data/config/core.ini" ]; then
     "$release/gullix-tui" --data-dir "$data" --init "$name" >/dev/null
 fi
-for binary in gullix-core gullix-init gullix-tui; do
+for binary in gullix-core gullix-init gullix-tui gullix-web; do
     [ -L "$bin/$binary" ] || ln -s -- "$root/current/$binary" "$bin/$binary"
 done
 ln -s -- "$release" "$link"
@@ -120,8 +121,44 @@ UMask=0077
 WantedBy=default.target
 EOF
     mv -f -- "$unit" "$unit_dir/gullix-core.service"
+
+    # The admin password is generated once with mode 600 and only its path is
+    # printed. Read it locally with: cat "$data/config/web-admin-password".
+    mkdir -p -- "$data/config"
+    if [ ! -s "$data/config/web-admin-password" ]; then
+        if command -v openssl >/dev/null 2>&1; then
+            openssl rand -hex 32 > "$data/config/web-admin-password"
+        else
+            od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$data/config/web-admin-password"
+            printf '\n' >> "$data/config/web-admin-password"
+        fi
+        chmod 600 "$data/config/web-admin-password"
+    fi
+    web_unit=$(mktemp "$unit_dir/.gullix-web.XXXXXXXX")
+    cat >"$web_unit" <<EOF
+[Unit]
+Description=Gullix local web console
+After=network.target gullix-core.service
+Wants=gullix-core.service
+
+[Service]
+ExecStart="$(systemd_arg "$bin/gullix-web")" --data-dir "$(systemd_arg "$data")" --listen 127.0.0.1:8787
+Restart=on-failure
+RestartSec=3
+UMask=0077
+
+[Install]
+WantedBy=default.target
+EOF
+    mv -f -- "$web_unit" "$unit_dir/gullix-web.service"
     systemctl --user daemon-reload
     systemctl --user enable gullix-core.service
     systemctl --user restart gullix-core.service
+    systemctl --user enable gullix-web.service
+    systemctl --user restart gullix-web.service
 fi
 printf 'Gullix %s installed. Launch the TUI with:\n  "%s/gullix-tui" --data-dir "%s"\n' "$version" "$bin" "$data"
+printf 'Local web console (loopback): http://127.0.0.1:8787/\n'
+if [ -s "$data/config/web-admin-password" ]; then
+    printf 'Web console admin password is stored in: %s (read locally; never share or commit it)\n' "$data/config/web-admin-password"
+fi

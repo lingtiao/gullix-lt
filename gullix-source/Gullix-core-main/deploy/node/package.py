@@ -10,7 +10,7 @@ def permissions(info):
     info.uid = info.gid = 0
     info.uname = info.gname = "root"
     info.mode = 0o755 if info.isdir() or info.name.rsplit("/", 1)[-1] in {
-        "gullix-core", "gullix-init", "gullix-tui", "install.sh", "install-v3s.sh", "S95gullix"
+        "gullix-core", "gullix-init", "gullix-tui", "gullix-web", "install.sh", "install-v3s.sh", "S95gullix"
     } else 0o644
     return info
 

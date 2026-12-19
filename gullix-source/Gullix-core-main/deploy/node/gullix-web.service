@@ -1,0 +1,15 @@
+[Unit]
+Description=Gullix local web console
+After=network.target gullix-core.service
+Wants=gullix-core.service
+
+[Service]
+Type=simple
+# Adjust paths if installed with a custom --prefix or --data-dir.
+ExecStart=%h/.local/bin/gullix-web --data-dir %h/.local/share/gullix --listen 127.0.0.1:8787
+Restart=on-failure
+RestartSec=3
+UMask=0077
+
+[Install]
+WantedBy=default.target
