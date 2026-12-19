@@ -109,9 +109,15 @@ chmod 644 /usr/lib/gullix/gateway-common.sh /usr/lib/gullix/gullix-gateway.nft 2
 if [ -f /var/lib/gullix/config/core.ini ]; then
   [ -x /etc/init.d/gullix-core ] && /etc/init.d/gullix-core enable >/dev/null 2>&1 || true
 fi
-# Apply UCI gateway settings when the package is first installed/updated.
+# Preserve legacy P4 gateway.conf installs: if the UCI file is still the
+# shipped disabled default but gateway.conf enables a gateway, migrate from it.
+# Otherwise apply the existing UCI (never overwriting a configured UCI file).
 if [ -x /usr/sbin/gullix-gateway-sync ] && [ -f /etc/config/gullix ]; then
-  /usr/sbin/gullix-gateway-sync apply --no-restart >/dev/null 2>&1 || true
+  if [ -f /etc/gullix/gateway.conf ] && grep -q "option enabled '0'" /etc/config/gullix 2>/dev/null && ! grep -q "list shared_lan" /etc/config/gullix 2>/dev/null && grep -q "^GATEWAY_ENABLED='1'" /etc/gullix/gateway.conf 2>/dev/null; then
+    /usr/sbin/gullix-gateway-sync --from-conf --no-restart >/dev/null 2>&1 || true
+  else
+    /usr/sbin/gullix-gateway-sync apply --no-restart >/dev/null 2>&1 || true
+  fi
 fi
 exit 0
 POST

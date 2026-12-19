@@ -461,6 +461,6 @@ node test.js
 ### 11.4 Go / Flutter 回归
 
 - BHF-b `go test -count=1 ./tui ./web` 通过；`go test -count=1 ./...` 结果见最终交付报告。
-- TUI 新增 `tui/routes_test.go`（路由行/详情/空状态/不支持回退、自动路由切换保留 shared_lans 的模型/命令路径）。
+- TUI 新增 `tui/routes_test.go`（路由行/详情/空状态/不支持回退；自动路由切换的 RPC 实际调用沿用既有 action 路径，未在模拟终端中单独端到端驱动）。
 - Web 新增 `web/routes_test.go`（单/多 LAN gateway.conf 更新、同步助手调用、缺失助手警告、清空同步）。
 - 本轮未修改 Flutter/Windows 安装包；共享核心与 TUI/Web 变更不改变 Windows 客户端既有协议/权限语义。
