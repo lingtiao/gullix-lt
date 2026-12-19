@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gullix 激活服务管理后台</title>
+<style>
+  :root {
+    --bg: #f4f6fb;
+    --card: #ffffff;
+    --text: #1f2937;
+    --muted: #6b7280;
+    --border: #e5e7eb;
+    --primary: #2563eb;
+    --danger: #dc2626;
+    --ok: #059669;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 16px; margin: 0; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .hidden { display: none !important; }
+  button {
+    border: 0;
+    border-radius: 8px;
+    padding: 8px 14px;
+    background: var(--primary);
+    color: #fff;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.secondary { background: #e5edff; color: #1d4ed8; }
+  button.danger { background: #fee2e2; color: var(--danger); }
+  button.small { padding: 5px 9px; font-size: 12px; }
+  input {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 13px;
+    background: #fff;
+    color: var(--text);
+  }
+  .login-wrap {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .login-card {
+    width: 100%;
+    max-width: 460px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .login-card input { width: 100%; }
+  .error { color: var(--danger); font-size: 12px; min-height: 18px; }
+  .topbar {
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 20px;
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .topbar .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  main { max-width: 1280px; margin: 0 auto; padding: 18px; display: flex; flex-direction: column; gap: 16px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px;
+    min-width: 0;
+  }
+  .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; gap: 10px; flex-wrap: wrap; }
+  .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .stat { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+  .stat .num { font-size: 22px; font-weight: 700; }
+  .stat .label { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .inline-form { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .inline-form input { flex: 1 1 220px; }
+  .message { padding: 10px 12px; border-radius: 10px; font-size: 13px; }
+  .message.ok { background: #dcfce7; color: #166534; }
+  .message.err { background: #fee2e2; color: #991b1b; }
+  .created-key { background: #eff6ff; border: 1px dashed #93c5fd; border-radius: 10px; padding: 12px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .created-key code { font-family: Consolas, monospace; word-break: break-all; background: #fff; padding: 8px; border-radius: 6px; border: 1px solid #dbeafe; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; background: #fafbfe; }
+  td.wrap { white-space: normal; word-break: break-word; max-width: 320px; }
+  .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; background: #e5e7eb; color: #374151; }
+  .badge.ok { background: #dcfce7; color: #166534; }
+  .badge.warn { background: #fef3c7; color: #92400e; }
+  .badge.bad { background: #fee2e2; color: #991b1b; }
+  @media (max-width: 720px) {
+    main { padding: 10px; }
+    .topbar { padding: 12px; }
+    .card { padding: 12px; }
+  }
+</style>
+</head>
+<body>
+<div id="loginView" class="login-wrap">
+  <form id="loginForm" class="login-card">
+    <h1>Gullix 激活服务管理后台</h1>
+    <p class="muted">请输入管理员令牌。令牌仅保存在当前浏览器会话（sessionStorage），不会写入 URL 或页面源码。</p>
+    <input id="tokenInput" type="password" autocomplete="off" placeholder="管理员令牌" required>
+    <button type="submit">登录</button>
+    <div id="loginError" class="error"></div>
+  </form>
+</div>
+
+<div id="appView" class="hidden">
+  <header class="topbar">
+    <div>
+      <h1>Gullix 激活服务管理后台</h1>
+      <div class="muted">自建激活 / 好友 / 分享码 / 信任请求管理</div>
+    </div>
+    <div class="actions">
+      <button id="refreshBtn" class="secondary" type="button">刷新数据</button>
+      <button id="logoutBtn" class="secondary" type="button">退出</button>
+    </div>
+  </header>
+  <main>
+    <section id="globalMessage" class="message hidden"></section>
+
+    <section id="overview" class="stats-grid"></section>
+
+    <section class="card">
+      <div class="section-head"><h2>激活 Key</h2><span class="muted">兼容既有任意 GX1 Key；管理员生成的 Key 会登记并可按哈希吊销</span></div>
+      <form id="createKeyForm" class="inline-form">
+        <input id="keyLabel" maxlength="80" placeholder="标签（可选，例如：家庭组 / 团队）">
+        <button type="submit">生成新 Key</button>
+      </form>
+      <div id="createdKeyBox" class="created-key hidden"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>前缀</th><th>标签</th><th>状态</th><th>活跃/总设备</th><th>创建时间</th><th>吊销时间</th><th>操作</th></tr></thead>
+          <tbody id="keysBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head"><h2>设备</h2><span class="muted">吊销设备会使其全部 token 失效并取消相关待处理信任请求</span></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>名称</th><th>公钥前缀</th><th>账号</th><th>状态</th><th>Key 状态 / 前缀</th><th>最后在线</th><th>好友 / 信任</th><th>操作</th></tr></thead>
+          <tbody id="devicesBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head"><h2>好友与好友申请</h2></div>
+      <h3>好友关系</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>用户 A</th><th>用户 B</th><th>账号 ID</th><th>来源</th><th>创建时间</th></tr></thead>
+          <tbody id="friendshipsBody"></tbody>
+        </table>
+      </div>
+      <h3>好友申请</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>申请人</th><th>目标</th><th>来源设备</th><th>状态</th><th>创建时间</th><th>过期时间</th></tr></thead>
+          <tbody id="friendRequestsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head"><h2>分享码</h2><span class="muted">仅显示前缀，不显示完整分享码</span></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>前缀</th><th>账号</th><th>状态</th><th>使用次数</th><th>过期时间</th><th>吊销时间</th><th>操作</th></tr></thead>
+          <tbody id="sharesBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head"><h2>审计日志</h2><span class="muted">最近管理操作（最多保留 500 条）</span></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>时间</th><th>操作</th><th>目标摘要</th><th>结果</th><th>详情</th><th>来源 IP</th></tr></thead>
+          <tbody id="auditBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var STORAGE_KEY = 'gullix_admin_token';
+  var token = '';
+  var busy = false;
+
+  function $(id) { return document.getElementById(id); }
+
+  function text(value) {
+    if (value === null || value === undefined) return '—';
+    return String(value);
+  }
+
+  function formatTime(value) {
+    if (!value) return '—';
+    var d = new Date(value);
+    if (isNaN(d.getTime())) return String(value);
+    return d.toLocaleString();
+  }
+
+  function cell(textValue, className) {
+    var td = document.createElement('td');
+    if (className) td.className = className;
+    td.textContent = text(textValue);
+    return td;
+  }
+
+  function badge(value, kind) {
+    var span = document.createElement('span');
+    span.className = 'badge' + (kind ? ' ' + kind : '');
+    span.textContent = text(value);
+    return span;
+  }
+
+  function tdNode(node, className) {
+    var td = document.createElement('td');
+    if (className) td.className = className;
+    td.appendChild(node);
+    return td;
+  }
+
+  function actionButton(label, cls, handler) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'small ' + (cls || '');
+    btn.textContent = label;
+    btn.addEventListener('click', handler);
+    return btn;
+  }
+
+  function setMessage(message, isError) {
+    var box = $('globalMessage');
+    if (!message) {
+      box.className = 'message hidden';
+      box.textContent = '';
+      return;
+    }
+    box.className = 'message ' + (isError ? 'err' : 'ok');
+    box.textContent = message;
+  }
+
+  function statusBadge(status) {
+    var kind = status === 'active' || status === 'accepted' ? 'ok' : (status === 'revoked' || status === 'blocked' || status === 'rejected' || status === 'canceled' ? 'bad' : 'warn');
+    return badge(status, kind);
+  }
+
+  async function api(path, options) {
+    var opts = options || {};
+    var headers = { 'Authorization': 'Bearer ' + token };
+    var init = { method: opts.method || 'GET', headers: headers, cache: 'no-store' };
+    if (opts.body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(opts.body);
+    }
+    var res = await fetch(path, init);
+    var data = null;
+    try { data = await res.json(); } catch (_) {}
+    if (!res.ok) {
+      var error = new Error((data && data.error) ? data.error : ('请求失败（HTTP ' + res.status + '）'));
+      error.status = res.status;
+      throw error;
+    }
+    return data || {};
+  }
+
+  function showLogin(message) {
+    $('appView').classList.add('hidden');
+    $('loginView').classList.remove('hidden');
+    $('loginError').textContent = message || '';
+    $('tokenInput').value = '';
+  }
+
+  function showApp() {
+    $('loginView').classList.add('hidden');
+    $('appView').classList.remove('hidden');
+  }
+
+  function clearRows() {
+    ['keysBody', 'devicesBody', 'friendshipsBody', 'friendRequestsBody', 'sharesBody', 'auditBody'].forEach(function (id) {
+      $(id).textContent = '';
+    });
+    $('overview').textContent = '';
+  }
+
+  function renderOverview(data) {
+    var items = [
+      ['活跃设备', data.activeDevices],
+      ['已吊销设备', data.revokedDevices],
+      ['账号数', data.accounts],
+      ['活跃 Key', data.activeKeys],
+      ['已吊销 Key', data.revokedKeys],
+      ['好友关系', data.friendships],
+      ['待处理好友申请', data.pendingFriendRequests],
+      ['待处理信任请求', data.pendingTrustRequests],
+      ['活跃分享码', data.activeShareCodes],
+      ['拉黑记录', data.blocks],
+      ['审计条数', data.auditEntries]
+    ];
+    var box = $('overview');
+    box.textContent = '';
+    items.forEach(function (item) {
+      var card = document.createElement('div');
+      card.className = 'stat';
+      var num = document.createElement('div');
+      num.className = 'num';
+      num.textContent = text(item[1]);
+      var label = document.createElement('div');
+      label.className = 'label';
+      label.textContent = item[0];
+      card.appendChild(num);
+      card.appendChild(label);
+      box.appendChild(card);
+    });
+  }
+
+  function renderKeys(data) {
+    var body = $('keysBody');
+    body.textContent = '';
+    (data.keys || []).forEach(function (key) {
+      var tr = document.createElement('tr');
+      tr.appendChild(cell(key.prefix));
+      tr.appendChild(cell(key.label || '—', 'wrap'));
+      tr.appendChild(tdNode(statusBadge(key.status)));
+      tr.appendChild(cell(String(key.deviceCount) + ' / ' + String(key.totalDeviceCount)));
+      tr.appendChild(cell(formatTime(key.createdAt)));
+      tr.appendChild(cell(formatTime(key.revokedAt)));
+      var action = document.createElement('td');
+      if (key.status === 'active') {
+        action.appendChild(actionButton('吊销', 'danger', function () {
+          if (!window.confirm('确定吊销激活 Key ' + key.prefix + '？吊销后该 Key 无法再激活，关联设备全部失效，相关待处理信任请求会被取消。')) return;
+          runAction(async function () {
+            var result = await api('/api/admin/keys/revoke', { method: 'POST', body: { hash: key.hash } });
+            setMessage('已吊销 Key ' + key.prefix + '（设备 ' + result.revokedDevices + ' 台，取消信任请求 ' + result.canceledTrustRequests + ' 条）', false);
+          });
+        }));
+      } else {
+        action.textContent = '—';
+      }
+      tr.appendChild(action);
+      body.appendChild(tr);
+    });
+    if (!(data.keys || []).length) {
+      var tr = document.createElement('tr');
+      var td = cell('暂无数据');
+      td.colSpan = 7;
+      tr.appendChild(td);
+      body.appendChild(tr);
+    }
+  }
+
+  function renderDevices(data) {
+    var body = $('devicesBody');
+    body.textContent = '';
+    (data.devices || []).forEach(function (device) {
+      var tr = document.createElement('tr');
+      tr.appendChild(cell(device.name, 'wrap'));
+      tr.appendChild(cell(device.publicKeyPrefix));
+      tr.appendChild(cell(device.username + ' / ' + device.accountId));
+      tr.appendChild(tdNode(statusBadge(device.status)));
+      var keyText = (device.keyPrefix || '未知') + ' / ' + (device.keyStatus || 'unknown');
+      var keyCell = document.createElement('td');
+      keyCell.appendChild(badge(keyText, device.keyRevoked ? 'bad' : 'ok'));
+      tr.appendChild(keyCell);
+      tr.appendChild(cell(formatTime(device.lastSeenAt)));
+      tr.appendChild(cell('好友 ' + device.friendships + ' · 信任 ' + device.trustRequests));
+      var action = document.createElement('td');
+      if (device.status === 'active') {
+        action.appendChild(actionButton('吊销/解绑', 'danger', function () {
+          if (!window.confirm('确定吊销设备 ' + device.name + '（公钥前缀 ' + device.publicKeyPrefix + '）？其所有 token 将失效，相关待处理信任请求会被取消。')) return;
+          runAction(async function () {
+            var result = await api('/api/admin/devices/revoke', { method: 'POST', body: { id: device.id } });
+            setMessage('已吊销设备 ' + device.name + '（设备 ' + result.revokedDevices + ' 台，取消信任请求 ' + result.canceledTrustRequests + ' 条）', false);
+          });
+        }));
+      } else {
+        action.textContent = '—';
+      }
+      tr.appendChild(action);
+      body.appendChild(tr);
+    });
+    if (!(data.devices || []).length) {
+      var tr = document.createElement('tr');
+      var td = cell('暂无数据');
+      td.colSpan = 8;
+      tr.appendChild(td);
+      body.appendChild(tr);
+    }
+  }
+
+  function renderFriends(data) {
+    var body = $('friendshipsBody');
+    body.textContent = '';
+    (data.friendships || []).forEach(function (f) {
+      var tr = document.createElement('tr');
+      tr.appendChild(cell(f.userA + ' / ' + f.accountA));
+      tr.appendChild(cell(f.userB + ' / ' + f.accountB));
+      tr.appendChild(cell(f.accountA + ' ↔ ' + f.accountB));
+      tr.appendChild(cell(f.source));
+      tr.appendChild(cell(formatTime(f.createdAt)));
+      body.appendChild(tr);
+    });
+    if (!(data.friendships || []).length) {
+      var tr = document.createElement('tr');
+      var td = cell('暂无好友关系');
+      td.colSpan = 5;
+      tr.appendChild(td);
+      body.appendChild(tr);
+    }
+    var reqBody = $('friendRequestsBody');
+    reqBody.textContent = '';
+    (data.friendRequests || []).forEach(function (r) {
+      var tr = document.createElement('tr');
+      tr.appendChild(cell(r.fromUsername + ' / ' + r.fromAccountId));
+      tr.appendChild(cell(r.toUsername + ' / ' + r.toAccountId));
+      tr.appendChild(cell((r.fromDeviceName || '未知设备') + ' / ' + r.fromDevicePublicKeyPrefix));
+      tr.appendChild(tdNode(statusBadge(r.status)));
+      tr.appendChild(cell(formatTime(r.createdAt)));
+      tr.appendChild(cell(formatTime(r.expiresAt)));
+      reqBody.appendChild(tr);
+    });
+    if (!(data.friendRequests || []).length) {
+      var tr2 = document.createElement('tr');
+      var td2 = cell('暂无好友申请');
+      td2.colSpan = 6;
+      tr2.appendChild(td2);
+      reqBody.appendChild(tr2);
+    }
+  }
+
+  function renderShares(data) {
+    var body = $('sharesBody');
+    body.textContent = '';
+    (data.shares || []).forEach(function (share) {
+      var tr = document.createElement('tr');
+      tr.appendChild(cell(share.codePrefix));
+      tr.appendChild(cell(share.accountUser + ' / ' + share.accountId));
+      tr.appendChild(tdNode(statusBadge(share.status)));
+      tr.appendChild(cell(share.usedCount + (share.singleUse ? '（一次性）' : '')));
+      tr.appendChild(cell(formatTime(share.expiresAt)));
+      tr.appendChild(cell(formatTime(share.revokedAt)));
+      var action = document.createElement('td');
+      if (share.status === 'active') {
+        action.appendChild(actionButton('吊销', 'danger', function () {
+          if (!window.confirm('确定吊销分享码 ' + share.codePrefix + '？吊销后该分享码无法再用于加入好友。')) return;
+          runAction(async function () {
+            await api('/api/admin/shares/revoke', { method: 'POST', body: { shareId: share.shareId } });
+            setMessage('已吊销分享码 ' + share.codePrefix, false);
+          });
+        }));
+      } else {
+        action.textContent = '—';
+      }
+      tr.appendChild(action);
+      body.appendChild(tr);
+    });
+    if (!(data.shares || []).length) {
+      var tr = document.createElement('tr');
+      var td = cell('暂无分享码');
+      td.colSpan = 7;
+      tr.appendChild(td);
+      body.appendChild(tr);
+    }
+  }
+
+  function renderAudit(data) {
+    var body = $('auditBody');
+    body.textContent = '';
+    (data.audit || []).forEach(function (entry) {
+      var tr = document.createElement('tr');
+      tr.appendChild(cell(formatTime(entry.time)));
+      tr.appendChild(cell(entry.action));
+      tr.appendChild(cell(entry.target, 'wrap'));
+      tr.appendChild(tdNode(statusBadge(entry.result)));
+      tr.appendChild(cell(entry.detail || '—', 'wrap'));
+      tr.appendChild(cell(entry.ip || '—'));
+      body.appendChild(tr);
+    });
+    if (!(data.audit || []).length) {
+      var tr = document.createElement('tr');
+      var td = cell('暂无审计记录');
+      td.colSpan = 6;
+      tr.appendChild(td);
+      body.appendChild(tr);
+    }
+  }
+
+  async function loadAll() {
+    var results = await Promise.all([
+      api('/api/admin/overview'),
+      api('/api/admin/keys'),
+      api('/api/admin/devices'),
+      api('/api/admin/friends'),
+      api('/api/admin/shares'),
+      api('/api/admin/audit?limit=100')
+    ]);
+    renderOverview(results[0]);
+    renderKeys(results[1]);
+    renderDevices(results[2]);
+    renderFriends(results[3]);
+    renderShares(results[4]);
+    renderAudit(results[5]);
+  }
+
+  async function runAction(action) {
+    if (busy) return;
+    busy = true;
+    try {
+      await action();
+      await loadAll();
+    } catch (error) {
+      if (error && error.status === 401) {
+        sessionStorage.removeItem(STORAGE_KEY);
+        token = '';
+        showLogin('管理令牌无效或已过期，请重新登录。');
+        return;
+      }
+      setMessage(error && error.message ? error.message : String(error), true);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function loginWithToken(value) {
+    token = value;
+    try {
+      await api('/api/admin/login', { method: 'POST' });
+      sessionStorage.setItem(STORAGE_KEY, token);
+      showApp();
+      setMessage('', false);
+      await loadAll();
+    } catch (error) {
+      token = '';
+      if (error && error.status === 401) sessionStorage.removeItem(STORAGE_KEY);
+      showLogin(error && error.message ? error.message : String(error));
+    }
+  }
+
+  $('loginForm').addEventListener('submit', function (event) {
+    event.preventDefault();
+    var value = $('tokenInput').value.trim();
+    if (!value) {
+      $('loginError').textContent = '请输入管理令牌';
+      return;
+    }
+    loginWithToken(value);
+  });
+
+  $('refreshBtn').addEventListener('click', function () {
+    runAction(async function () {
+      setMessage('已刷新', false);
+    });
+  });
+
+  $('logoutBtn').addEventListener('click', function () {
+    token = '';
+    sessionStorage.removeItem(STORAGE_KEY);
+    clearRows();
+    showLogin('');
+  });
+
+  $('createKeyForm').addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (busy) return;
+    var label = $('keyLabel').value.trim();
+    runAction(async function () {
+      var result = await api('/api/admin/keys', { method: 'POST', body: { label: label } });
+      $('keyLabel').value = '';
+      var box = $('createdKeyBox');
+      box.textContent = '';
+      box.classList.remove('hidden');
+      var title = document.createElement('strong');
+      title.textContent = '新激活 Key 已生成（只显示一次，请立即保存）：';
+      var code = document.createElement('code');
+      code.textContent = result.key;
+      var hint = document.createElement('span');
+      hint.className = 'muted';
+      hint.textContent = '前缀 ' + result.record.prefix + '，标签：' + (result.record.label || '无');
+      var actions = document.createElement('div');
+      actions.appendChild(actionButton('复制 Key', 'secondary', function () {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(result.key).then(function () {
+            setMessage('新 Key 已复制到剪贴板', false);
+          }, function () {
+            setMessage('复制失败，请手动选择并保存', true);
+          });
+        } else {
+          setMessage('当前浏览器不支持自动复制，请手动选择并保存', true);
+        }
+      }));
+      actions.appendChild(actionButton('我已保存，隐藏', 'secondary', function () {
+        box.classList.add('hidden');
+        box.textContent = '';
+      }));
+      box.appendChild(title);
+      box.appendChild(code);
+      box.appendChild(hint);
+      box.appendChild(actions);
+      setMessage('已生成新激活 Key：' + result.record.prefix, false);
+    });
+  });
+
+  (async function boot() {
+    var saved = sessionStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      await loginWithToken(saved);
+    } else {
+      showLogin('');
+    }
+  })();
+})();
+</script>
+</body>
+</html>

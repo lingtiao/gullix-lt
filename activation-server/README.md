@@ -16,6 +16,12 @@ node server.js
 | --- | --- | --- |
 | `GULLIX_ACTIVATION_PORT` | `8788` | 监听端口（仅绑定 `127.0.0.1`） |
 | `GULLIX_ACTIVATION_STATE` | `./state.json` | 状态文件路径，权限 600 |
+| `GULLIX_ADMIN_TOKEN` | — | 管理令牌（优先于令牌文件，便于测试/临时部署） |
+| `GULLIX_ADMIN_TOKEN_FILE` | `./admin-token` | 管理令牌文件路径（生产为 `/opt/gullix-activation/admin-token`，权限 600） |
+| `GULLIX_ADMIN_FAIL_LIMIT` | `20` | 单 IP 管理认证失败次数上限（窗口内） |
+| `GULLIX_ADMIN_FAIL_WINDOW_MS` | `300000` | 管理认证失败限速窗口（毫秒） |
+| `GULLIX_PUBLIC_RATE_LIMIT` | `300` | 公开接口每窗口请求上限（按 token 哈希 / publicKey / IP） |
+| `GULLIX_PUBLIC_RATE_WINDOW_MS` | `60000` | 公开接口限速窗口（毫秒） |
 
 生产部署：`BHF-b` 的 `/opt/gullix-activation`，由 systemd `gullix-activation.service` 运行，Nginx 将 `https://active.lt12138.top` 反向代理到 `127.0.0.1:8788`。
 
@@ -65,6 +71,42 @@ node server.js
 - `POST /api/device/activate` 查找已有设备绑定时忽略 `revoked` 记录：同一设备公钥解绑后可用相同或不同的激活 Key 重新激活并生成新 token；未解绑时直接换绑其它 Key 仍返回 409。
 - 客户端 `gullix-init --dir <目录> --account unbind` 调用该接口，成功后删除本地 `config/account.json`；网络/服务端失败时保留本地凭据。
 
+## 管理后台与安全加固
+
+### 管理认证
+
+- 管理页面：`GET /admin/`（单文件 `admin.html`，无外部 CDN/资源；令牌只保存在浏览器 `sessionStorage`，不写入 URL/HTML）。
+- 管理 API：统一位于 `/api/admin/*`，要求 `Authorization: Bearer <admin-token>`；不使用查询参数传递令牌。
+- 令牌来源：启动时读取 `GULLIX_ADMIN_TOKEN`（若设置且非空）否则读取 `GULLIX_ADMIN_TOKEN_FILE`（默认 `./admin-token`，生产为 `/opt/gullix-activation/admin-token`，属主 `gullix-activation:gullix-activation`、权限 600）。
+- 令牌文件不存在或为空时：所有 `/api/admin/*` 与 `/admin/` 返回 503，原有设备激活/好友/分享/信任接口继续正常工作。
+- 认证使用常量时间比较（SHA-256 + `timingSafeEqual`）；令牌不出现在页面、响应、日志或审计中。
+- 管理认证失败限速：同一 IP 在窗口内连续失败达到 `GULLIX_ADMIN_FAIL_LIMIT` 后返回 429；失败会写入审计（`admin.auth_failed`）。
+- 公开接口基础限流：按 `token` 哈希、`publicKey` 或 IP 计数，默认每 60 秒 300 次（客户端 20/30 秒轮询远低于此值），超限返回 429；管理 API 不经过该公开限流。
+
+### 管理 API
+
+| 接口 | 方法 | 请求 | 说明 |
+| --- | --- | --- | --- |
+| `/api/admin/login` | POST | 仅 Bearer | 校验管理员令牌并记录 `admin.login` 审计 |
+| `/api/admin/overview` | GET | 仅 Bearer | 聚合统计：活跃/吊销设备、账号数、Key 数、好友、待处理好友/信任请求、分享码、拉黑、审计条数（不返回令牌/Key） |
+| `/api/admin/keys` | GET | 仅 Bearer | Key 列表：`id/hash`、`prefix`、`label`、`status`、`deviceCount`/`totalDeviceCount`、创建/吊销时间；不含明文 Key |
+| `/api/admin/keys` | POST | `{label?}` | 生成新 `GX1-<64 hex>` Key，登记哈希/前缀/标签；**明文 Key 仅在本次响应 `key` 字段返回一次**；立即可激活 |
+| `/api/admin/keys/revoke` | POST | `{hash}` | 吊销 Key（`status:"revoked"` + `revokedAt`）；关联活跃设备全部吊销、相关 pending 信任请求取消；之后该 Key 激活返回 403，旧 token 失效 |
+| `/api/admin/devices` | GET | 仅 Bearer | 设备列表（按公钥聚合）：名称、公钥前缀/哈希、账号 ID/用户名、状态、Key 状态/前缀、最后在线、好友/信任计数；不含 token、完整 Key 或完整公钥 |
+| `/api/admin/devices/revoke`（别名 `/unbind`） | POST | `{id}`（公钥 SHA-256）或 `{publicKey}` | 吊销/解绑设备：所有同公钥 token 记录标记 `revoked` + `revokedAt`，取消相关 pending 信任请求；后续认证 401，peers/好友设备不再返回 |
+| `/api/admin/friends` | GET | 仅 Bearer | 账号级好友关系与好友申请概况（用户名/账号 ID/来源/时间/状态），不返回密钥或设备 token |
+| `/api/admin/shares` | GET | 仅 Bearer | 分享码列表（前缀、账号、状态、过期/吊销时间、使用次数）；不返回完整分享码及其哈希 |
+| `/api/admin/shares/revoke` | POST | `{shareId}` | 吊销分享码，之后 `/api/share/join` 失败 |
+| `/api/admin/audit` | GET | `?limit=1..500` | 按时间倒序返回最近管理审计（`time/action/target/result/detail/ip`），`audit` 数组最多 500 条（持久化于 `state.audit`） |
+
+管理操作审计动作：`admin.login`、`admin.auth_failed`、`key.create`、`key.revoke`、`device.revoke`、`share.revoke`。审计与响应不包含完整 token、激活 Key 明文或完整分享码，仅包含前缀/哈希摘要。
+
+### Key 行为与兼容性
+
+- **兼容旧行为**：任何格式合法（`GX1-<64 位小写十六进制>`）的 Key 仍可激活设备；激活时自动登记其 SHA-256 哈希/前缀到 `state.keys`。管理员生成的 Key 会预先登记，明文只在创建响应返回一次。
+- 已吊销 Key（`state.keys[hash].status === "revoked"`）无法再激活（HTTP 403），其关联活跃设备已全部吊销；旧 token 的 challenge/validate/account-peers/好友/信任接口返回 401。已有连接无法由服务端强制终止，但后续认证与 peers/好友可见性立即失效。
+- 手动信任/跨 Key 好友仍按原有好友/信任接口管理，不在本轮变化。
+
 ## 好友
 
 | 接口 | 请求（另加设备证明） | 说明 |
@@ -108,13 +150,16 @@ node server.js
 node test.js
 ```
 
-测试覆盖：同账号设备列表、非法签名、好友申请与确认、好友设备列表、一次性分享码、在线/离线信任请求、非好友请求拒绝、拉黑、解除好友、设备解绑/旧 token 失效/待处理信任请求取消/解绑后用相同或新 Key 重新激活。
+测试覆盖：同账号设备列表、非法签名、好友申请与确认、好友设备列表、一次性分享码、在线/离线信任请求、非好友请求拒绝、拉黑、解除好友、设备解绑/旧 token 失效/待处理信任请求取消/解绑后用相同或新 Key 重新激活；管理后台认证/页面、Key 生成与吊销、设备吊销、分享码吊销、审计与限流、旧版 state.json 自动迁移与幂等重启、管理令牌文件缺失时 503 且公开接口正常。
 
-## 状态文件
+## 状态文件（schemaVersion 2）
 
 ```json
 {
-  "devices": { "<token>": { "publicKey": "...", "name": "...", "accountKey": "...", "lastSeenAt": "...", "status": "active | revoked", "revokedAt": "..." } },
+  "schemaVersion": 2,
+  "devices": { "<token>": { "publicKey": "...", "name": "...", "username": "...", "activatedAt": "...", "accountKey": "<sha256(key) 64 hex>", "lastSeenAt": "...", "status": "active | revoked", "revokedAt": "..." } },
+  "keys": { "<sha256(key)>": { "hash": "...", "prefix": "GX1-xxxxxxxx", "label": "", "status": "active | revoked", "createdAt": "...", "revokedAt": null, "legacy": true? } },
+  "audit": [ { "time": "...", "action": "key.create", "target": "GX1-xxxxxxxx (#hash12)", "result": "success", "detail": "", "ip": "..." } ],
   "friendRequests": [],
   "friendships": [],
   "shareCodes": {},
@@ -122,5 +167,10 @@ node test.js
   "blocks": []
 }
 ```
+
+- `accountKey`、好友关系的 `accountA/accountB`、分享码 `accountKey`、信任请求 `fromAccountKey/toAccountKey` 均保存激活 Key 的 SHA-256 哈希，不保存明文 Key；好友申请中的 `fromAccountId/toAccountId` 继续使用 `sha256(key).slice(0,24)` 账号 ID，与旧版本完全兼容。
+- `keys` 记录 Key 的哈希、前缀、标签、状态与时间（旧 Key 迁移后标记 `legacy: true`）；`audit` 最多保留 500 条。
+- **自动迁移**：启动时如检测到旧版状态（无 `schemaVersion:2`，或仍存在明文 `GX1-...` 的 accountKey），先将原 `state.json` 复制为同目录 `state.json.bak-migrate-v2-<ISO 时间戳>`（权限 600），再原子写入迁移后的状态；重复启动幂等，不会重复备份或改动数据。旧设备 token、好友、好友申请、分享码、信任请求继续可用（含真实旧版 state 兼容测试）。
+- 说明：迁移备份与旧备份文件仍可能包含迁移前的明文激活 Key，请保持 `state.json*` 权限 600 并妥善保管/轮换。
 
 包含设备 token 与账号绑定关系，权限 600，请定期备份并避免公开。
