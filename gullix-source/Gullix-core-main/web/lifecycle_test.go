@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -26,6 +27,12 @@ func (c *lifecycleCore) setReachable(value bool) {
 	c.mu.Lock()
 	c.reachable = value
 	c.mu.Unlock()
+}
+
+func (c *lifecycleCore) reachableValue() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reachable
 }
 
 func (c *lifecycleCore) Ping(context.Context) error {
@@ -323,5 +330,129 @@ func TestCoreManagerFallbackAndErrorPaths(t *testing.T) {
 	}
 	if len(bootStopFallback.callsCopy()) != 0 {
 		t.Fatalf("unavailable systemd must not receive stop command: %v", bootStopFallback.callsCopy())
+	}
+}
+
+func fakeCoreExecutable(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell script fake core is only available on Unix-like systems")
+	}
+	path := filepath.Join(t.TempDir(), "gullix-core")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestCoreManagerBootstrapDisabledDoesNotStartOrSpawn(t *testing.T) {
+	boot := newFakeBootService() // UnitFileState disabled, inactive
+	core := newLifecycleCore(false)
+	dir := t.TempDir()
+	writeTestCoreIni(t, dir)
+	m := NewCoreManager(dir, fakeCoreExecutable(t), "", true, core, boot)
+	m.startTimeout = 80 * time.Millisecond
+	m.stopTimeout = 500 * time.Millisecond
+
+	m.Bootstrap(context.Background())
+
+	if calls := boot.callsCopy(); len(calls) != 0 {
+		t.Fatalf("disabled core autostart must not start via systemd during Bootstrap: %v", calls)
+	}
+	if m.currentChild() != nil {
+		t.Fatal("disabled core autostart must not spawn an independent core during Bootstrap")
+	}
+	if core.closeCount() != 0 {
+		t.Fatalf("Bootstrap must not stop or close an existing core: closes=%d", core.closeCount())
+	}
+}
+
+func TestCoreManagerBootstrapEnabledOnlyWaitsAndAttaches(t *testing.T) {
+	// Enabled but inactive: systemd owns boot start; Web must not start it.
+	boot := newFakeBootService()
+	boot.unit.UnitFileState = "enabled"
+	core := newLifecycleCore(false)
+	boot.onStart = func() { core.setReachable(true) }
+	dir := t.TempDir()
+	writeTestCoreIni(t, dir)
+	m := NewCoreManager(dir, fakeCoreExecutable(t), "", true, core, boot)
+	m.startTimeout = 120 * time.Millisecond
+	m.Bootstrap(context.Background())
+	if calls := boot.callsCopy(); len(calls) != 0 {
+		t.Fatalf("enabled unit Bootstrap must not call systemctl start: %v", calls)
+	}
+	if m.currentChild() != nil {
+		t.Fatal("enabled unit Bootstrap must not spawn an independent core")
+	}
+
+	// Enabled and activating: Web waits for the existing unit and attaches.
+	bootActivating := newFakeBootService()
+	bootActivating.unit.UnitFileState = "enabled"
+	bootActivating.unit.ActiveState = "activating"
+	bootActivating.unit.SubState = "start"
+	coreActivating := newLifecycleCore(false)
+	go func() {
+		time.Sleep(120 * time.Millisecond)
+		coreActivating.setReachable(true)
+	}()
+	dir2 := t.TempDir()
+	writeTestCoreIni(t, dir2)
+	m2 := NewCoreManager(dir2, fakeCoreExecutable(t), "", true, coreActivating, bootActivating)
+	m2.startTimeout = 2 * time.Second
+	m2.Bootstrap(context.Background())
+	if calls := bootActivating.callsCopy(); len(calls) != 0 {
+		t.Fatalf("activating enabled unit must not receive start/restart: %v", calls)
+	}
+	if m2.currentChild() != nil {
+		t.Fatal("activating enabled unit must not spawn a second core")
+	}
+	if !coreActivating.reachableValue() {
+		t.Fatal("Bootstrap should attach to the enabled unit once its control interface becomes ready")
+	}
+}
+
+func TestCoreManualStartAPIWithDisabledUnitStartsOnce(t *testing.T) {
+	boot := newFakeBootService() // disabled, inactive
+	core := newLifecycleCore(false)
+	boot.onStart = func() { core.setReachable(true) }
+	dir := t.TempDir()
+	writeTestCoreIni(t, dir)
+	m := NewCoreManager(dir, filepath.Join(dir, "no-such-gullix-core-binary"), "", true, core, boot)
+	m.startTimeout = 2 * time.Second
+	m.stopTimeout = 900 * time.Millisecond
+
+	server, err := NewServer(Config{
+		DataDir: dir, Listen: "127.0.0.1:8787", Password: testPassword,
+		PasswordFile:  filepath.Join(dir, "config", "web-admin-password"),
+		AutoStartCore: true, BootService: boot,
+	}, core, m, &fakeAccount{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := server.Handler()
+	cookie, csrf := loginSession(t, handler)
+
+	rec := requestJSON(handler, "POST", "/api/core/start", nil, cookie, csrf)
+	if rec.Code != 200 {
+		t.Fatalf("manual POST start with disabled unit failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := strings.Join(boot.callsCopy(), ","); got != "start" {
+		t.Fatalf("manual POST start should call systemctl start once without enable, got %q", got)
+	}
+	if m.currentChild() != nil {
+		t.Fatal("manual systemd start must not spawn an independent core")
+	}
+	state, err := boot.UnitState(context.Background())
+	if err != nil || state.UnitFileState != "disabled" {
+		t.Fatalf("manual start must not enable core autostart: state=%+v err=%v", state, err)
+	}
+
+	// A second manual start while the core is reachable only attaches.
+	rec = requestJSON(handler, "POST", "/api/core/start", nil, cookie, csrf)
+	if rec.Code != 200 {
+		t.Fatalf("second manual POST start failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := strings.Join(boot.callsCopy(), ","); got != "start" {
+		t.Fatalf("second manual start must attach without another systemctl start: %q", got)
 	}
 }

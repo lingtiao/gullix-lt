@@ -142,8 +142,7 @@ EOF
     cat >"$web_unit" <<EOF
 [Unit]
 Description=Gullix local web console
-After=network.target gullix-core.service
-Wants=gullix-core.service
+After=network.target
 
 [Service]
 Type=simple

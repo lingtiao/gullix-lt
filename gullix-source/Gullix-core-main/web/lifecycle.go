@@ -135,6 +135,38 @@ func (m *CoreManager) Bootstrap(ctx context.Context) {
 	}
 	bootCtx, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
+
+	state, bootErr := m.systemdState(bootCtx)
+	if bootErr != nil && !errors.Is(bootErr, ErrSystemdUnavailable) && !errors.Is(bootErr, ErrUnsupported) && !errors.Is(bootErr, ErrUnitMissing) {
+		log.Printf("gullix-web: 未自动启动核心: %v", bootErr)
+		return
+	}
+	if bootErr == nil && state.Exists {
+		switch {
+		case strings.HasPrefix(state.UnitFileState, "enabled"):
+			// The enabled user unit is owned by systemd at boot. Web only waits
+			// for an already starting/running core and attaches; it never starts
+			// the unit or spawns an independent core from Bootstrap.
+			if unitMatchesDataDir(state, m.dataDir) && unitIsRunningOrStarting(state) {
+				if err := m.waitReachable(bootCtx, m.startTimeout); err != nil {
+					log.Printf("gullix-web: 等待已启用的 gullix-core.service 控制接口就绪失败（未启动第二个核心）: %v", err)
+				}
+			}
+			return
+		case strings.HasPrefix(state.UnitFileState, "disabled"):
+			// Disabling core autostart also disables Web's automatic startup:
+			// Bootstrap may attach to an existing core but never starts the unit
+			// or spawns an independent core. Manual Start via the Web UI remains
+			// allowed and calls systemctl start without enabling the unit.
+			if unitMatchesDataDir(state, m.dataDir) && unitIsRunningOrStarting(state) {
+				if err := m.waitReachable(bootCtx, m.startTimeout); err != nil {
+					log.Printf("gullix-web: 等待现有核心控制接口就绪失败（核心开机自启已关闭，未启动第二个核心）: %v", err)
+				}
+			}
+			return
+		}
+	}
+
 	if _, err := m.Start(bootCtx); err != nil {
 		log.Printf("gullix-web: 未自动启动核心: %v", err)
 	}

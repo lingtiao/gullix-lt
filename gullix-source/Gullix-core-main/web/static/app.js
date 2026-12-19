@@ -953,7 +953,7 @@
       '</div>' +
       '<div class="sep"></div>' +
       '<div class="btn-row">' + actionBtn + '<span class="muted small">开启会 enable 并启动 gullix-core.service；关闭仅取消开机自启，不停止当前核心；停止当前核心请使用概览页“停止核心”。</span></div>' +
-      '<p class="note">开启后，用户登录/系统启动（需 <code>loginctl enable-linger ' + esc(a.lingerUser || '$USER') + '</code>）时由 systemd 启动 <code>gullix-core.service</code>。Web 启动时若检测到核心已运行或 systemd 正在启动，会等待并附加，不会启动第二个核心；停止/重启核心时若 unit 由 systemd 托管，优先通过 <code>systemctl --user</code> 操作。</p>' +
+      '<p class="note">开启后，用户登录/系统启动（需 <code>loginctl enable-linger ' + esc(a.lingerUser || '$USER') + '</code>）时由 systemd 启动 <code>gullix-core.service</code>。开启时 Web 启动只等待/附加已有核心，不重复启动；关闭后 Web 服务启动时也不会自动拉起核心（需在概览页手动点击“启动核心”，且不会自动重新 enable）。停止/重启核心时若 unit 由 systemd 托管，优先通过 <code>systemctl --user</code> 操作。</p>' +
       '</div>';
   }
 

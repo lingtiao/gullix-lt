@@ -59,9 +59,9 @@ gullix-web --data-dir "$HOME/.local/share/gullix" --listen 127.0.0.1:8787
 
 ### 核心生命周期
 
-- 启动时优先附加已有核心；若核心未运行且未指定 `--no-core-autostart`，`gullix-web` 会在确认控制端口未被占用后启动独立核心进程（`gullix-core --data-dir DIR --no-pause`，不使用 `--managed`），并等待控制接口就绪。
-- 已在运行的核心直接附加，不会启动第二个核心；控制端口被其他进程占用但 gRPC 尚未就绪时返回冲突错误，避免竞态重复启动。
-- 页面提供“启动核心 / 停止核心 / 重启核心”。停止核心通过核心 `CloseCore` 释放现有连接、转发与 TUN，Web 管理界面保持运行；关闭浏览器不会停止核心。若核心由 systemd 等外部服务管理，停止/重启后的拉起由该服务决定，推荐搭配 `gullix-core.service` 使用。
+- 启动时优先附加已有核心，不会启动第二个核心。Bootstrap 自动启动遵守核心开机自启开关：存在当前数据目录对应的用户级 `gullix-core.service` 且 `UnitFileState` 为 `disabled` 时，不会通过 `systemctl` 或独立进程启动核心，只允许附加已有核心；`UnitFileState` 为 `enabled` 时，开机由 systemd 启动核心，Web 只等待/附加（unit 为 `activating`/`active` 时等待控制接口），不重复启动。
+- 若没有用户级 unit 或用户 systemd 不可用：在未指定 `--no-core-autostart` 时沿用独立核心回退（`gullix-core --data-dir DIR --no-pause`，不使用 `--managed`），并等待控制接口就绪。控制端口被其他进程占用但 gRPC 尚未就绪时返回冲突错误，避免竞态重复启动。
+- 页面提供“启动核心 / 停止核心 / 重启核心”。手动点击“启动核心”时，若存在已安装的 unit 仍可执行 `systemctl --user start gullix-core.service`（不会自动 `enable`）。停止核心在 systemd 托管时通过 `systemctl --user stop`，独立核心时通过 `CloseCore` 释放连接、转发与 TUN，Web 管理界面保持运行；关闭浏览器不会停止核心。
 - 核心日志位于 `<数据目录>/logs/core.log`；Web 启动核心的 stdout/stderr 位于 `logs/web-core.log`。页面“日志与活动”可查看脱敏后的核心日志与 Web 管理操作记录（不记录口令、激活 Key、分享码明文、token、PassKey 或 TLS 私钥）。
 
 ### systemd 用户服务与日志
@@ -145,7 +145,7 @@ Linux 节点采用**单一明确的用户级 systemd 方案**：每个 Gullix �
 
 - `sh install.sh --service [--name NODE] [--prefix DIR] [--data-dir DIR] [--web-listen ADDR]` 默认会：
   - 安装 `gullix-core`、`gullix-init`、`gullix-tui`、`gullix-web`；
-  - 创建并启用用户级 `gullix-core.service` 与 `gullix-web.service`，并立即启动/重启它们；
+  - 创建并启用用户级 `gullix-core.service` 与 `gullix-web.service`，并立即启动/重启它们；`gullix-web.service` 不声明 `Wants=`/`Requires=` 拉核心，Web 启动只等待/附加核心；
   - 使用安装时的**实际绝对路径**生成两个单元文件（路径通过 systemd 转义与双引号处理空格、`%`、`$` 等字符，`--data-dir` 实际值也可含空格/特殊字符）；
   - `gullix-core.service` 通过 `EnvironmentFile=-<数据目录>/config/gullix-core.env` 读取 Web 写入的账号服务地址环境（文件不存在时忽略）；
   - 生成 600 权限的随机管理员口令文件（若不存在），只提示路径不打印口令；
@@ -164,10 +164,10 @@ loginctl show-user "$USER" -p Linger    # 期望 Linger=yes
 ls -l "/var/lib/systemd/linger/$USER"   # 或检查 linger 标记文件
 ```
 
-- 核心开机自启开启（`gullix-core.service` 为 enabled）且 linger 已启用：开机/系统启动时由 systemd 启动核心，无需登录；用户登录时同样按单元启动。
+- 核心开机自启开启（`gullix-core.service` 为 enabled）且 linger 已启用：开机/系统启动时由 systemd 启动核心，无需登录；用户登录时同样按单元启动。`gullix-web.service` 不使用 `Wants=`/`Requires=` 拉核心，Web 启动时只等待/附加 systemd 启动的核心，不重复启动。
 - 核心开机自启开启但 linger 未启用：开机不会自动启动核心；Web 设置页与 API 会显示 `lingerEnabled:false` 以及明确警告和 `loginctl enable-linger <user>` 命令，不把“已 enable”误报为“未登录也生效”。
-- 核心开机自启关闭（disabled）：`gullix-core.service` 不会被 systemd 在开机时自动启动；打开 Web 时 Web 仍按自身策略（默认自动启动，受 `--no-core-autostart` 控制）通过既有用户级单元或独立进程启动核心，保持“核心独立、关闭 Web 不停核心”语义。
-  - 注意：`install.sh --service` 默认同时启用 `gullix-web.service`；若 `gullix-web.service` 在开机时由 linger 自动启动，Web 会按上述自身策略在需要时启动核心。若希望关闭核心开机自启后**任何服务都不在开机时触发核心**，请为 `gullix-web.service` 的 `ExecStart` 加上 `--no-core-autostart`（此时 Web 只附加已有核心），或同时 `systemctl --user disable gullix-web.service`（仅手动启动 Web）。
+- 核心开机自启关闭（disabled）：`gullix-core.service` 不会被 systemd 在开机时自动启动，**Web 服务开机启动时也不会拉起核心**（既不会 `systemctl --user start`，也不会派生独立核心进程），只允许附加已经在运行的核心。需要使用时在 Web 概览页手动点击“启动核心”，该操作会执行 `systemctl --user start gullix-core.service`，但不会重新 `enable` 开机自启。
+  - `install.sh --service` 默认同时启用 `gullix-core.service` 与 `gullix-web.service`；之后若通过 Web 设置页或 `systemctl --user disable gullix-core.service` 关闭核心开机自启，即使 `gullix-web.service` 随 linger 开机启动，也不会自动拉起核心。`--no-core-autostart` 仍是禁止 Web 主动启动核心的硬开关（仅附加已有核心），不需要用它来让“关闭核心自启”生效。
 - 检查命令：`systemctl --user is-enabled gullix-core.service`、`systemctl --user is-active gullix-core.service`、`systemctl --user status gullix-core.service gullix-web.service`。
 
 ### Web 设置页 / API：核心开机自启
@@ -182,18 +182,22 @@ ls -l "/var/lib/systemd/linger/$USER"   # 或检查 linger 标记文件
   - `GET /api/settings` 同样包含 `coreAutostart` 对象。
   - 状态字段：`supported`、`unitName`、`unitExists`、`enabled`、`active`、`activeState`、`subState`、`systemdManaged`、`mainPid`、`coreReachable`、`managedByWeb`、`lingerEnabled`、`lingerKnown`、`lingerUser`、`lingerWarning`、`warning`、`error`。
 - 错误处理：非 Linux 返回 `核心开机自启仅支持 Linux`（POST 400；GET 状态 `supported:false`）；未安装 `gullix-core.service` 返回 409 并提示运行 `install.sh --service`；用户 systemd/DBus/XDG_RUNTIME_DIR 不可用返回 503 与可读提示；权限不足返回 403；systemd 其他失败返回可读 `systemctl` 提示，不把内部敏感输出返回页面。
-- 若用户级 `gullix-core.service` 的 `ExecStart --data-dir` 与当前 Web 数据目录不一致，状态会显示警告；Web 生命周期不会启动/停止该不相关单元，而是回退为当前数据目录的独立核心，避免连错核心。
+- 若用户级 `gullix-core.service` 的 `ExecStart --data-dir` 与当前 Web 数据目录不一致，状态会显示警告；Web 不会启动/停止该不相关单元。手动启停/重启回退为当前数据目录的独立核心；Bootstrap 仍遵守其 `enabled`/`disabled` 开关且不操作该不相关单元，避免连错核心。
 
 ### Web 生命周期与 systemd 协调（避免双核心）
 
 - **优先附加**：Web 启动时先探测核心控制 gRPC；已运行则直接附加，不启动任何进程/单元。
-- **unit 存在且属于当前数据目录、用户级 systemd 可用**：
-  - `Start`：若核心已运行→附加；若 unit 处于 `activating`/active→等待控制接口就绪并附加，**不调用启动、不派生第二个核心**；若 unit inactive→先检查控制端口未被占用，再 `systemctl --user start gullix-core.service`，等待核心控制接口就绪。
+- **Bootstrap 自动启动尊重核心自启开关**（存在用户级 `gullix-core.service` 时）：
+  - `UnitFileState` 为 `disabled`：Bootstrap **不调用 `systemctl --user start`，也不派生独立核心**，只在已有核心运行时附加。手动页面按钮或 `POST /api/core/start` 仍会启动一次 `systemctl --user start gullix-core.service`（不自动 `enable`）。
+  - `UnitFileState` 为 `enabled`：由 systemd 负责开机启动，Bootstrap 不调用 `start`/`restart`、不派生独立核心；unit 为 `active`/`activating` 时只等待控制接口并附加。
+  - 无用户级 unit 或用户 systemd 不可用：保留上述独立核心回退；`--no-core-autostart` 仍禁止 Web 启动核心。
+- **unit 存在且属于当前数据目录、用户级 systemd 可用（手动启停/重启）**：
+  - `Start`：若核心已运行→附加；若 unit 处于 `activating`/active→等待控制接口就绪并附加，**不调用启动、不派生第二个核心**；若 unit inactive→先检查控制端口未被占用，再 `systemctl --user start gullix-core.service`，等待核心控制接口就绪（不自动 `enable`）。
   - `Stop`：unit 运行/启动中→`systemctl --user stop gullix-core.service`，等待 unit 停止且控制接口不可达；Web 保持运行；不再用 `CloseCore` 抢进程。
   - `Restart`：unit 运行/启动中→`systemctl --user restart gullix-core.service` 并等待就绪；若 unit inactive 但存在独立核心→先通过 `CloseCore` 停止独立核心，待端口释放后通过 `systemctl --user start` 启动 unit，确保同一时刻只有一个核心。
   - 上述通过 systemd 启动的核心不使用 `--managed`；关闭浏览器或停止 Web 服务不会停止核心。
 - **unit 不存在 / 用户级 systemd 不可用**：沿用原有独立核心逻辑（`gullix-core --data-dir DIR --no-pause`，不允许重复进程，控制端口占用检测），停止/重启通过 `CloseCore`；不受影响。
-- `--no-core-autostart` 仍然禁止 Web 主动启动核心（仅附加已有核心）。
+- `--no-core-autostart` 仍然禁止 Web 主动启动核心（自动启动与手动启动均仅附加已有核心）。
 - Web 写入账号服务地址时同时更新 `config/account-service-url` 与 `config/gullix-core.env`；生成的核心 unit 通过 `EnvironmentFile` 加载后者；`gullix-init` 子进程继续通过 `GULLIX_PORTAL_URL` 注入立即生效，已运行核心需重启后生效。
 
 ### 隔离测试与生产部署
@@ -214,7 +218,7 @@ loginctl show-user "$USER" -p Linger              # Linger=yes 后未登录开�
 1. 创建独立测试用户（如 `gullixtest`），必要时 `loginctl enable-linger gullixtest` 以获得可用的 `systemctl --user` 会话；在 `/tmp` 或独立目录解包 Linux 节点包。
 2. 为测试用户创建独立数据目录（可用含空格的路径验证转义），用 `gullix-init --dir <data> --name TestNode` 创建临时身份，并把 `config/core.ini` 的 `CommonConfig.CoreGRPCAddr` 改为如 `127.0.0.1:19090`、`listenPort` 改为如 `15502`（避开生产端口）。
 3. 以测试用户运行 `sh install.sh --service --prefix <test-prefix> --data-dir <data> --web-listen 127.0.0.1:18787`；使用 `runuser -u <user> -- env HOME=... XDG_RUNTIME_DIR=/run/user/$(id -u <user>) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u <user>)/bus ...` 方式执行 `systemctl --user` 管理测试单元。
-4. 通过临时 Web 端口（如 18787）登录测试并验证：核心已由 systemd 启动、Web 附加且仅一个核心进程、停止/重启 Web 服务核心仍在、关闭/开启开机自启、关闭时 Web 仍能启动核心且不产生第二个核心；检查 `loginctl show-user <user> -p Linger` 与 `/var/lib/systemd/linger/<user>`。
+4. 通过临时 Web 端口（如 18787）登录测试并验证：核心已由 systemd 启动、Web 附加且仅一个核心进程、停止/重启 Web 服务核心仍在；开启核心自启后关闭（unit 变 `disabled` 且核心保持运行）；停止核心和 Web（保持 linger）后只启动 `gullix-web.service` 模拟开机，确认 `gullix-core.service` 未启动、无核心进程、Web 页面显示核心未运行；通过 Web 手动启动核心成功且 unit 仍为 `disabled`；开启自启后模拟 systemd 先启动核心、Web 后启动只附加不重复；检查 `loginctl show-user <user> -p Linger` 与 `/var/lib/systemd/linger/<user>`。
 5. 测试结束清理：`systemctl --user disable --now gullix-core.service gullix-web.service`、删除测试用户单元与数据目录、`loginctl disable-linger <user>`、`userdel -r <user>`，并确认生产 `gullix-activation` 仍 active、生产端口/state 未改变。不要通过重启 BHF-b 主机来验证开机自启。
 
 ## 界面语言 / Interface language
