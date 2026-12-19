@@ -7,9 +7,39 @@ import (
 	"context"
 	"net"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestLinuxTunInterfaceName(t *testing.T) {
+	if got := linuxTunInterfaceName(""); got != "" {
+		t.Fatalf("empty logical name must stay empty, got %q", got)
+	}
+	if got := linuxTunInterfaceName("jetty-server"); got != "jetty-server" {
+		t.Fatalf("short logical name must be preserved, got %q", got)
+	}
+	peer := "gx-0123456789abcdef0123456789abcdef.gullix"
+	if got := linuxTunInterfaceName(peer); got != "gx-0123456789ab" {
+		t.Fatalf("peer name mapping: got %q", got)
+	}
+	if len(linuxTunInterfaceName(peer)) > linuxTunNameMax {
+		t.Fatal("peer interface name exceeds Linux IFNAMSIZ")
+	}
+	longA := linuxTunInterfaceName("some-very-long-non-peer-interface-name")
+	longB := linuxTunInterfaceName("another-very-long-non-peer-interface-name")
+	if len(longA) > linuxTunNameMax || !strings.HasPrefix(longA, "gx-") || longA == longB {
+		t.Fatalf("long name mapping invalid: %q / %q", longA, longB)
+	}
+	exact15 := "gx-123456789012"
+	if got := linuxTunInterfaceName(exact15); got != exact15 {
+		t.Fatalf("15-char name must be preserved, got %q", got)
+	}
+	other15 := "abcdefghijklmno"
+	if got := linuxTunInterfaceName(other15); got != other15 {
+		t.Fatalf("plain 15-char name must be preserved, got %q", got)
+	}
+}
 
 // The caller provides a private network namespace and CAP_NET_ADMIN.
 func TestLinuxTunPacket(t *testing.T) {

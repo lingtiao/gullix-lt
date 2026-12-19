@@ -463,8 +463,10 @@ MVP 可继续使用 JSON 文件 + 原子重命名，但建议直接使用 SQLite
 
 - Gullix 虚拟 IP 只分配给运行核心并启用 TUN 的端点（如主机 A、路由器 B）；**不给网关后方的普通主机分配虚拟 IP**。
 - 网关后方主机保持原有局域网 IP（如 `192.168.2.10`），通过路由与转发访问。
-- 当前核心在 Linux 上只维护 `Tun_IP_Pool` 虚拟网段路由（`tun/OpenTun_linux.go`），没有子网路由通告、网关模式开关或出口节点配置；首版通过 OpenWrt/Linux 系统路由与防火墙手工实现，Fork 后续再产品化。
+- 核心在 Linux 上只维护 `Tun_IP_Pool` 虚拟网段路由（`tun/OpenTun_linux.go`）；**Phase 1（P4）已通过 `deploy/openwrt/` 提供 OpenWrt/Linux 网关安装脚本、procd 服务、fw4/nftables 转发与 MSS 限制、可选 Web 和 Linux 客户端静态路由辅助脚本**。自动子网路由通告、核心网关模式开关、出口节点配置仍属 Phase 2/后续，未实现。
 - 核心不提供 DHCP、DNS 或 NAT 功能，这些由路由器/系统负责。
+- Phase 1 客户端 A 到网关 LAN 网段的路由仍由管理员手工添加（Windows 系统路由命令或 Linux `client-route.sh`），不自动通告。
+- **Linux TUN 接口命名（P4 网关缺陷修复）**：Linux `IFNAMSIZ` 最长 15 字符；Phase 1 修复 `tun/OpenTun_linux.go`，把逻辑名 `gx-<hash>.gullix` 映射为合法接口名 `gx-<12位十六进制>`（空名字仍用内核默认，≤15 字符名字保持）。`/etc/hosts` 别名逻辑名不变。防火墙用 `iifname/oifname "gx-*"` 通配，不依赖固定接口名。
 
 ### 16.2 典型拓扑
 
@@ -480,96 +482,84 @@ MVP 可继续使用 JSON 文件 + 原子重命名，但建议直接使用 SQLite
 
 A 访问 C 的地址是 C 的局域网 IP `192.168.2.10`；C 的回包发给默认网关路由器 B，路由器 B 根据 `10.240.0.0/24` 直连路由经 Gullix TUN 送回 A。
 
-### 16.3 OpenWrt 部署要求
+### 16.3 OpenWrt 部署要求与 Phase 1 实现
 
-| 项目 | 要求 |
+| 项目 | Phase 1 实现 |
 | --- | --- |
-| 架构 | `x86_64` → amd64 包；`aarch64` → arm64 包；32 位 ARM → armv7 包 |
-| 二进制 | 使用 `Gullix-node-<ver>-linux-<arch>.tar.gz` 中的静态 Go 二进制（`CGO_ENABLED=0`） |
-| 内核依赖 | `kmod-tun`（提供 `/dev/net/tun`），OpenWrt 默认未装 |
-| 用户态依赖 | `iproute2`（`ip` 命令；TUN 配置与路由使用） |
-| 激活/HTTPS | 使用自建激活服务时需要 `ca-bundle` 或 `ca-certificates` |
-| 运行身份 | root（创建 TUN、修改路由、配置防火墙） |
-| 服务管理 | 无 systemd，使用 procd 脚本 `/etc/init.d/gullix` |
-| 存储 | 二进制约 17MB，可放 `/opt/gullix` 或外接存储；数据目录 `/opt/gullix/data` |
+| 架构 | 安装脚本检测/接受 `x86_64` → amd64、`aarch64` → arm64、`armv7` → armv7，其他架构明确报错 |
+| 二进制 | 静态 Go ELF（`CGO_ENABLED=0`）：`gullix-core`、`gullix-init` 必需；`gullix-web`、`gullix-tui` 可选。`install.sh` 校验 ELF 魔数、目标架构且无 `PT_INTERP`（拒绝动态链接） |
+| 内核/用户依赖 | `kmod-tun`（`/dev/net/tun`）、`ip-full`/`iproute2`（`ip`）、`ca-bundle`（HTTPS 激活时）；OpenWrt fw4 网关需 `firewall4`/nftables |
+| 激活/HTTPS | 使用自建激活服务时安装 `ca-bundle`；激活 Key 不在安装脚本、文档或命令行中硬编码 |
+| 运行身份 | root（创建 TUN、修改路由、IPv4 forwarding 与防火墙） |
+| 服务管理 | OpenWrt procd：`/etc/init.d/gullix-core`（`USE_PROCD=1`，`--data-dir ... --no-pause`，禁止 `--managed`，`respawn 3600 5 10`）；可选 `/etc/init.d/gullix-web`（`127.0.0.1:8787`、`--no-core-autostart`，关闭/重启不影响核心） |
+| 安装/数据目录 | 默认 `/opt/gullix` 与 `/var/lib/gullix`（`--prefix`/`--data-dir` 可配）；已有身份/Web 口令不覆盖 |
+| 打包 | `deploy/openwrt/build-package.sh` 生成 `Gullix-Gateway-<ver>-openwrt-<arch>.tar.gz`（含二进制与部署文件） |
+| 文档 | `deploy/openwrt/README.md`（安装/依赖/procd/防火墙/MSS/验证/卸载/升级/客户端路由/普通 Linux/已知限制） |
 
-手工部署步骤（Phase 1 方案）：
-
-1. 解压节点包到 `/opt/gullix`，执行：
-   ```sh
-   /opt/gullix/gullix-init --dir /opt/gullix/data --name LAN-B-GW
-   ```
-   需要自建激活时先设置 `GULLIX_PORTAL_URL=https://active.lt12138.top`，再用 `gullix-init --account activate` 激活。
-2. 创建 procd 服务：
-   ```sh
-   #!/bin/sh /etc/rc.common
-   USE_PROCD=1
-   START=95
-   start_service() {
-     procd_open_instance
-     procd_set_param command /opt/gullix/gullix-core --data-dir /opt/gullix/data --no-pause
-     procd_set_param respawn
-     procd_set_param stdout 1
-     procd_set_param stderr 1
-     procd_close_instance
-   }
-   ```
-3. 通过 SSH 使用 `gullix-tui --data-dir /opt/gullix/data` 完成：
-   - 与主机 A 互相信任（手动公钥、同 Key 自动白名单或后续好友流程）；
-   - 开启 TUN；
-   - 确认生成 `gx-<hash>.gullix` 网卡和虚拟 IP。
-4. 确认 `ip -4 addr show` 能看到虚拟 IP（如 `10.240.0.1/24`）。
-
-### 16.4 转发、NAT 与防火墙
-
-路由器 B 需要：
+Phase 1 安装流程（OpenWrt，摘录；完整说明见 `deploy/openwrt/README.md`）：
 
 ```sh
-sysctl -w net.ipv4.ip_forward=1
-echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf
+opkg update && opkg install kmod-tun ip-full ca-bundle   # 依赖（按需）
+sh build-package.sh --bin-dir /opt/build/out --version <ver> --arch amd64  # 或手工把二进制与 deploy/openwrt 放同目录
+sh install.sh --gateway --lan-if br-lan --lan-cidr 192.168.2.0/24 --name LAN-B-GW [--web] [--masquerade]
 ```
 
-OpenWrt（fw4/LuCI）配置：
+- 安装脚本仅在 `/var/lib/gullix/config/core.ini` 不存在时运行 `gullix-init` 初始化身份；已有身份/口令永远不覆盖；更新安装重新运行同一脚本即可。
+- 安装脚本不会自动激活账号；激活由管理员设置 `GULLIX_PORTAL_URL` 后执行 `gullix-init --dir ... --account activate`（Key 从标准输入/交互提供，不写入脚本或历史）。
+- 通过 TUI/Web 建立信任连接并开启 TUN 后，实际 TUN 接口为 `gx-<12位十六进制>`。虚拟池 `/24` 中谁获得 `.1` 由核心按对端公钥顺序选出的发起方决定，网关 B 可能是 `.1` 也可能是 `.2`；必须用实际 B TUN 虚拟 IP。
+- 普通 Linux（非 OpenWrt）：安装脚本检测平台并明确提示，不安装 `/etc/init.d`、不自动启动服务或 reload 防火墙；procd 模板仅写入 `/etc/gullix/procd/` 供参考，生成独立 nft 表与 sysctl 文件由管理员手工加载/配置服务管理。
+- `--uninstall` 停止并移除本包服务/二进制/nft/sysctl/配置，默认保留数据目录与 Web 口令，只有显式 `--purge-data` 才删除数据目录。
 
-1. 新建防火墙区域 `gullix`，把 `gx-...` 接口加入该区域；
-2. 允许转发：`lan → gullix` 与 `gullix → lan`；
-3. 纯路由场景关闭 Masquerading，让主机 C 看到主机 A 的虚拟源 IP；
-4. 开启 `gullix` 区域的 **Clamp MSS to PMTU**（TUN MTU 为 1400），避免大包卡住；
-5. 持久化：通过 `/etc/config/firewall` 的 zone/forwarding 配置实现，避免直接写 nft 规则在重启后丢失。
+### 16.4 转发、NAT 与防火墙（Phase 1 已实现）
 
-注意：TUN 网卡名带随机 hash，重启核心后会变化；防火墙接口引用应使用逻辑网络名或 hotplug 脚本动态维护。
+- **IPv4 forwarding**：`install.sh --gateway` 写入 `/etc/sysctl.d/99-gullix-gateway.conf`（`net.ipv4.ip_forward=1`），OpenWrt 上立即执行 `sysctl -w net.ipv4.ip_forward=1` 并持久化。卸载只移除本包文件，不擅自回退运行值。
+- **OpenWrt fw4/nftables**：渲染模板 `deploy/openwrt/gullix-gateway.nft` 到 `/etc/nftables.d/gullix-gateway.nft`。OpenWrt firewall4 上游模板在 `table inet fw4` 内执行 `include "/etc/nftables.d/*.nft"`，会随每次 fw4 启动/reload 自动加载，无需修改 `/etc/config/firewall`。安装前备份已存在的 `gullix-gateway.nft`、sysctl 文件以及只读副本 `/etc/config/firewall` 到 `/etc/gullix/backup-p4-<时间>/`；新规则先通过 `nft -c -f` 语法校验（fw4 片段包在临时表内校验），`fw4 reload`/sysctl 失败会回滚并恢复原文件。
+- **转发规则**（`gullix_gateway_forward` 基链，`priority filter - 10; policy accept`，仅 IPv4 显式动作）：
+  - `iifname "gx-*" oifname "<LAN_IF>" ip saddr 10.240.0.0/16 ip daddr <LAN_CIDR> accept`：仅允许 Gullix TUN → 配置 LAN 网段；
+  - `iifname "<LAN_IF>" oifname "gx-*" ip daddr 10.240.0.0/16 ct state established,related accept`：LAN 回程仅放行已建立/相关流量；
+  - `iifname "gx-*" drop`：拒绝其他从 Gullix TUN 进入的转发（包括 WAN/非配置接口），不把网关变成出口节点；
+  - `LAN_IF`、`LAN_CIDR`、`GULLIX_SUBNET` 均为 `install.sh` 参数；`--gateway` 必须显式给 `--lan-cidr`，不会默认放行所有私网；
+  - **MSS clamping**：对 `gx-* ↔ LAN_IF` 的 TCP SYN/SYN-ACK 设置 MSS 1360（TUN MTU 1400 - 40 字节 IP/TCP 头；等效于 TUN MTU 1400 下 `tcp option maxseg size set rt mtu`）。
+- **默认不开启 WAN NAT/默认路由**：`--masquerade` 默认关闭；只有显式指定时才渲染 `gullix_gateway_srcnat` 链（`oifname LAN_IF ip saddr GULLIX_SUBNET ip daddr LAN_CIDR masquerade`），用于网关不是 LAN 默认网关的回程场景，且会隐藏源 IP，需评估安全影响。
+- **接口名与热插拔**：核心修复后对端 TUN 接口名为 `gx-<12位hex>`，nft 使用 `iifname/oifname "gx-*"` 通配，不依赖固定 hash 或 `tunN`，无需额外 hotplug 脚本；TUN 关闭/重建后静态规则仍保留并在新接口出现时自动匹配。测试中已通过将 B 的 TUN 重命名为另一个 `gx-*` 名称验证转发继续正常。
+- **普通 Linux**：同一模板渲染为带 `table inet gullix_gateway { ... }` 包装的独立表（`/etc/nftables.d/gullix-gateway.nft`），不自动接入 fw4；安装脚本明确提示并生成 sysctl 文件，管理员用 `sysctl --system` + `nft -f ...` 手工加载，并自行配置服务管理与开机加载。
 
-### 16.5 主机 A 侧路由
+### 16.5 主机 A 侧路由（Phase 1 手工/辅助脚本）
 
-A 为 B 的局域网网段添加经 Gullix TUN 的静态路由（管理员权限）：
+Phase 1 不做自动子网路由通告。A 在 TUN 建立后手工添加经 Gullix TUN 到 B 局域网网段的静态路由（管理员/root 权限）；**下一跳必须是 B 实际获得的 Gullix TUN 虚拟 IP**（核心按公钥顺序决定发起方，B 可能为 `.1` 或 `.2`，不要硬编码 `10.240.0.1`，用 B 上 `ip -4 addr show dev gx-*` 或客户端界面确认）：
 
 ```powershell
-# Windows（10.240.0.1 替换为路由器 B 的 Gullix 虚拟 IP）
-route add 192.168.2.0 mask 255.255.255.0 10.240.0.1 -p
-# 或按网卡别名添加 on-link 路由
-New-NetRoute -DestinationPrefix "192.168.2.0/24" -InterfaceAlias "gx-<hash>.gullix" -NextHop "0.0.0.0"
+# Windows：<B_TUN_IP> 替换为网关 B 的 Gullix 虚拟 IP
+route add 192.168.2.0 mask 255.255.255.0 <B_TUN_IP> -p
+# PowerShell 按接口索引：
+New-NetRoute -DestinationPrefix "192.168.2.0/24" -InterfaceIndex <GullixTUN接口索引> -NextHop <B_TUN_IP> -RouteMetric 5
+route delete 192.168.2.0 mask 255.255.255.0
 ```
 
 ```sh
-# Linux
-ip route add 192.168.2.0/24 via 10.240.0.1 dev gx-xxxx
+# Linux 辅助脚本（自动选择唯一的 gx-* TUN 接口；支持 --tun-if/--force/show/del）
+sh client-route.sh add --lan-cidr 192.168.2.0/24 --gateway-ip <B_TUN_IP>
+sh client-route.sh del --lan-cidr 192.168.2.0/24
+# 等价手工命令（接口名 gx-<12位hex>）
+ip route add 192.168.2.0/24 via <B_TUN_IP> dev gx-<12位hex>
 ```
 
-A 侧路由只对 A 主机生效。如果希望 A 所在局域网的其他设备也访问 B 的局域网，需要把路由器 A 也做成 Gullix 网关。
+注意：Windows 持久路由（`-p`/`New-NetRoute`）在 B 虚拟 IP 或 TUN 接口索引变化后需删除重建；Linux 路由不持久且 TUN 销毁时通常由内核自动移除，TUN 重建后需重新添加。A 侧路由只对 A 主机生效；A 所在局域网其他设备如需访问 B 局域网，需要把 A 侧也部署为 Gullix 网关。
 
-### 16.6 网关为普通 Linux 主机（非 B 的默认网关）
+### 16.6 网关不是 LAN 默认网关时的可选 MASQUERADE
 
-当 Gullix 网关不是 B 的默认路由器时，C 的回包会先到原路由器，需要在网关侧对来自 Gullix 的流量做源 NAT：
-
-```sh
-sysctl -w net.ipv4.ip_forward=1
-# LAN_IF 为网关连接局域网的网卡，GX_IF 为 Gullix TUN 网卡
-iptables -t nat -A POSTROUTING -s 10.240.0.0/24 -o $LAN_IF -j MASQUERADE
-iptables -A FORWARD -i $GX_IF -o $LAN_IF -j ACCEPT
-iptables -A FORWARD -i $LAN_IF -o $GX_IF -m state --state RELATED,ESTABLISHED -j ACCEPT
-```
-
-这样 C 看到的源地址是网关的局域网 IP，回包经网关再次进入 Gullix 隧道。
+- 若 B 是 C 的默认网关：C 回包发给 B，B 内核通过 Gullix 虚拟网段直连路由（`/24 dev gx-*`）送回 A，**无需 NAT**，C 能看到 A 的 TUN 源 IP（Phase 1 隔离测试已验证）。
+- 若 B 不是 C 的默认网关：可选在 C（或原默认路由器）上把 Gullix 虚拟网段路由指向 B 的 LAN IP；或在网关 B 上显式安装 `--masquerade`：
+  ```sh
+  sh install.sh --gateway --lan-if br-lan --lan-cidr 192.168.2.0/24 --masquerade
+  ```
+  安装脚本会额外渲染 `gullix_gateway_srcnat` 链（仅 `oifname LAN_IF`、`ip saddr GULLIX_SUBNET`、`ip daddr LAN_CIDR` 做 masquerade），C 看到的是 B 的 LAN 地址，回包经 conntrack 还原给 A。该选项**默认关闭**，会隐藏源 IP、削弱基于源地址的 LAN 访问控制，仅在需要时显式开启。
+- 普通 Linux 手工等价规则可参考生成的 nft 表或使用 iptables：
+  ```sh
+  iptables -t nat -A POSTROUTING -s 10.240.0.0/16 -o <LAN_IF> -j MASQUERADE
+  iptables -A FORWARD -i gx-+ -o <LAN_IF> -j ACCEPT
+  iptables -A FORWARD -i <LAN_IF> -o gx-+ -m state --state RELATED,ESTABLISHED -j ACCEPT
+  ```
 
 ### 16.7 站点到站点与全流量出口
 
@@ -592,24 +582,24 @@ iptables -A FORWARD -i $LAN_IF -o $GX_IF -m state --state RELATED,ESTABLISHED -j
 
 ### 16.8 安全要求
 
-- 网关只对已信任的 Gullix 对端转发；未授权设备不得把网关当作跳板；
-- 防火墙区域默认拒绝转发，仅显式允许 `gullix` 与 `lan` 之间的转发；
-- 路由到对端局域网的规则与对端信任绑定，解除信任时清理对应路由/转发；
-- 子网路由、NAT、出口节点配置必须有明确开关与审计日志，避免默认开放整个局域网；
-- 地址段冲突检测：添加子网路由前检查本机已有网段与对端网段重叠。
+- 网关只对已信任且已允许 TUN（`tun.join`）的 Gullix 对端转发；未授权设备不得把网关当作跳板；跨 Key/手动信任默认拒绝 TUN，需显式授权。
+- Phase 1 nft 规则只允许配置的 `gx-* ↔ LAN_IF` 与 LAN 网段转发，LAN 回程仅 `established,related`；其他从 `gx-*` 进入的转发（包括 WAN）被显式丢弃，默认不开启 MASQUERADE/默认路由/出口节点。
+- 网关核心以 root 运行（TUN/路由/防火墙所需）；可选 Web 仅监听 `127.0.0.1:8787`、口令文件 600、`--no-core-autostart` 不管理核心生命周期。
+- 子网路由、NAT、出口节点配置必须有明确开关与审计/文档说明，避免默认开放整个局域网；Phase 1 的 `--gateway` 必须显式给 `--lan-cidr`，`--masquerade` 默认关闭。
+- 地址段冲突检测、自动路由清理、按对端网段授权与自动路由通告仍属 Phase 2 未实现项，当前需管理员手工确认路由冲突与对端授权。
 
-### 16.9 后续产品化需求（Fork）
+### 16.9 后续产品化需求（Fork）与 Phase 1 状态
 
-| 编号 | 需求 |
-| --- | --- |
-| GW-1 | OpenWrt 打包：Makefile + opkg 包，按架构产出 amd64/arm64/armv7/x86，依赖 `kmod-tun`、`iproute2`、`ca-bundle` |
-| GW-2 | procd 初始化脚本与 UCI 配置（数据目录、激活服务地址、TUN、局域网子网、是否允许转发） |
-| GW-3 | 核心网关模式：为每个已信任对端配置可路由的局域网网段，自动添加/清理路由（`ip route`）与接口热插拔 |
-| GW-4 | 子网路由通告：把本机直连私有网段通过控制面告知已信任对端并经对端授权后生效，替代手工静态路由 |
-| GW-5 | 可选出口节点模式：策略路由默认出口 + 对端转发/NAT 检测 |
-| GW-6 | 客户端/TUI 展示：本机 TUN IP、可发布网段、对端网段、转发状态与诊断 |
-| GW-7 | 安全默认值：跨 Key 好友默认拒绝 TUN/子网访问，需按对端、按网段显式授权 |
-| GW-8 | 自动化验证：两套 Linux 网络命名空间或虚拟机模拟 A/B/C，验证直连、路由转发、NAT、MSS 与断线清理 |
+| 编号 | 需求 | Phase 1 状态 |
+| --- | --- | --- |
+| GW-1 | OpenWrt 打包：Makefile + opkg 包，按架构产出 amd64/arm64/armv7/x86，依赖 `kmod-tun`、`iproute2`、`ca-bundle` | 部分：提供 `deploy/openwrt/build-package.sh` tar.gz 部署包与架构检测/依赖检查；未提供 opkg Makefile 包 |
+| GW-2 | procd 初始化脚本与 UCI 配置（数据目录、激活服务地址、TUN、局域网子网、是否允许转发） | 部分：提供 procd `gullix-core`/`gullix-web` 脚本与 `/etc/gullix/gateway.conf` 配置、`install.sh`；未做 UCI 配置页面 |
+| GW-3 | 核心网关模式：为每个已信任对端配置可路由的局域网网段，自动添加/清理路由（`ip route`）与接口热插拔 | 未实现（Phase 2）；Phase 1 用静态路由与 `gx-*` 通配防火墙 |
+| GW-4 | 子网路由通告：把本机直连私有网段通过控制面告知已信任对端并经对端授权后生效，替代手工静态路由 | 未实现（Phase 2）；Phase 1 手工/辅助脚本路由 |
+| GW-5 | 可选出口节点模式：策略路由默认出口 + 对端转发/NAT 检测 | 未实现（Phase 3/后续）；Phase 1 仅可选 LAN 回程 MASQUERADE，不做 WAN 出口 |
+| GW-6 | 客户端/TUI 展示：本机 TUN IP、可发布网段、对端网段、转发状态与诊断 | 未实现；Phase 1 用 `ip -4 addr/route` 等命令查看 |
+| GW-7 | 安全默认值：跨 Key 好友默认拒绝 TUN/子网访问，需按对端、按网段显式授权 | TUN 默认值已实现（跨 Key 需 `tun.join`）；网关按网段显式配置（`--lan-cidr`、仅 LAN 回程 established）已实现 |
+| GW-8 | 自动化验证：两套 Linux 网络命名空间或虚拟机模拟 A/B/C，验证直连、路由转发、NAT、MSS 与断线清理 | Phase 1 已在 BHF-b 隔离 network namespace + 真实核心/TUN/nft 完成 A→B→C 转发、MSS、无 NAT、WAN 丢弃、Web 独立、TUN 重命名/重建/清理验证 |
 
 ### 16.10 验收标准（新增）
 

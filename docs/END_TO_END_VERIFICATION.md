@@ -244,3 +244,87 @@ node test.js
 - **严格模式 challenge 行为**：`/api/device/challenge` 仍只校验 Key 格式并返回 200，以保证客户端既有流程；真正的登记/吊销校验在 activate 返回 403，且不会产生任何 state 写入。
 - **审计不自动清空**：P3 生产清理保留全部审计（31 条）；`audit/trim` 仅在自动化测试中使用，未在 production 执行裁剪。
 - **TUN、真实系统重启、跨平台配对等**：同第 7 节，P3 未涉及。
+
+---
+
+## 9. P4 Phase 1：OpenWrt/Linux 局域网网关部署包与转发/防火墙验证（2026-12-19）
+
+范围：OpenWrt/Linux 网关 Phase 1（`deploy/openwrt/` 部署包、procd 服务、fw4/nftables 转发/MSS、Linux 客户端静态路由辅助、打包脚本、文档）；不做 macOS，不做自动子网路由通告 Phase 2，不改激活服务/灯塔/Flutter/Windows 客户端/安装包。基线提交 `bfc3f5f`。
+
+### 9.1 修改/新增文件
+
+- `gullix-source/Gullix-core-main/tun/OpenTun_linux.go`：最小修复 Linux TUN 接口命名（见 9.2）。
+- `gullix-source/Gullix-core-main/tun/open_tun_linux_test.go`：新增 `TestLinuxTunInterfaceName` 单元测试。
+- `gullix-source/Gullix-core-main/deploy/openwrt/install.sh`：OpenWrt/Linux 网关安装/更新/卸载脚本（POSIX sh/BusyBox ash 兼容）。
+- `gullix-source/Gullix-core-main/deploy/openwrt/gullix-core.init`、`gullix-web.init`：procd 服务模板（核心与可选 Web 独立）。
+- `gullix-source/Gullix-core-main/deploy/openwrt/gullix-gateway.nft`：网关 nftables 模板（fw4 片段 / 普通 Linux 独立表，可选 masquerade）。
+- `gullix-source/Gullix-core-main/deploy/openwrt/client-route.sh`：Linux 客户端 A 静态路由辅助（add/del/show，参数化网段/网关虚拟 IP/TUN 接口）。
+- `gullix-source/Gullix-core-main/deploy/openwrt/build-package.sh`：生成 `Gullix-Gateway-<ver>-openwrt-<arch>.tar.gz`。
+- `gullix-source/Gullix-core-main/deploy/openwrt/README.md`：安装、依赖、procd、防火墙、MSS、客户端 A 路由、普通 Linux、卸载升级、测试记录与已知限制。
+- `docs/FRIEND_TRUST_DESIGN.md` 第 16 章：标记 Phase 1 实现范围、修正 TUN 接口命名/防火墙实现描述、标注 Phase 2 未实现项。
+- `docs/END_TO_END_VERIFICATION.md`：本节。
+
+### 9.2 发现并修复的网关缺陷：Linux TUN 接口实际为内核默认 `tunN`
+
+**现象**：实际核心代码 `OpenTun` 未把逻辑名传给 `water.Config.Name`，Linux 上虽然传入 `gx-<32位hex>.gullix`（且该名字超过 `IFNAMSIZ` 15 字符限制），内核创建出的实际接口是 `tun0`/`tun1` 等顺序名。修复前在 BHF-b 隔离 network namespace 的真实探针输出：`TUN_NAME=tun0`。这会让网关 nft 规则无法安全地只匹配 Gullix 接口（`tun*` 会误匹配其他 TUN 软件，`gx-*` 则完全不匹配）。
+
+**修复**（`tun/OpenTun_linux.go`，Linux-only 构建标签，不涉及 Windows/macOS）：
+- 新增 `linuxTunInterfaceName(logicalName)`：空名字保持空（测试仍用内核默认）；长度 ≤15 保持原样；`gx-<32hex>.gullix` 映射为 `gx-<前12位hex>`（15 字符）；其他超长名字映射为 `gx-<12位sha256前缀>`。
+- `OpenTun` 设置 `water.Config.Name` 并仅清理映射后的接口名；路由/IP/MTU 仍用实际设备名。
+- `/etc/hosts` 别名逻辑名（`gx-<32hex>.gullix`）保持不变；核心虚拟池/分配逻辑不变。
+- 新增单元测试 `TestLinuxTunInterfaceName`（空名、≤15 名、peer 名映射、超长哈希名唯一性、15 字符边界）。
+- 修复后同一真实探针输出：`TUN_NAME=gx-0123456789ab`；隔离端到端测试中实际核心接口名为 `gx-bf19979e9bb1`（A）与 `gx-7462787aaeb1`（B），防火墙规则用 `gx-*` 通配匹配成功。
+- 影响：仅 Linux 核心二进制；已重建 `/opt/build/out/gullix-core-linux`。Windows 核心不包含该文件、无需重建；用户数据/激活格式/协议不受影响。
+
+### 9.3 安装脚本 / procd / 防火墙 / 打包验证（BHF-b 临时 staging，不触碰生产）
+
+- `sh -n`（dash）与 `busybox sh -n`（BusyBox ash）对 `install.sh`、`client-route.sh`、`build-package.sh`、`gullix-core.init`、`gullix-web.init` 全部通过；`install.sh --help` 正常。
+- procd 结构检查：`gullix-core.init` 含 `USE_PROCD=1`、`procd_open_instance`、命令 `gullix-core --data-dir <DATA_DIR> --no-pause`、无 `--managed`、`respawn 3600 5 10`、stdout/stderr 1；`gullix-web.init` 含回环 `127.0.0.1:8787`、`--no-core-autostart`、口令文件校验，无核心生命周期管理。
+- 用真实 `gullix-core-linux`/`gullix-init-linux`/`gullix-web-linux`/`gullix-tui-linux` 与模拟 OpenWrt staging root（`--root`）验证（BusyBox ash 执行）：
+  - OpenWrt 安装成功：`/etc/init.d/gullix-core` 755、`gullix-web` 755、二进制 755、`/etc/nftables.d/gullix-gateway.nft` 644（fw4 链片段，无 table 包装）、`/etc/sysctl.d/99-gullix-gateway.conf` 含 `net.ipv4.ip_forward=1`、Web 口令文件 600、身份初始化成功；
+  - 默认无 masquerade 链；更新安装保留 `core.ini` 与 Web 口令（`cmp` 一致）、新 LAN CIDR 生效、旧 CIDR 移除、备份目录累积；
+  - 缺少 `--lan-cidr` 且 `--gateway` 时明确失败；用 `/bin/sh` 冒充静态二进制的动态 ELF 被拒绝（含 `PT_INTERP` 检查）；
+  - `--uninstall` 移除二进制/init 脚本/nft/sysctl/配置并保留数据目录；`--uninstall --purge-data` 删除数据目录；
+  - 非 OpenWrt（`--platform linux`）安装：procd 模板只写 `/etc/gullix/procd/`，不写 `/etc/init.d`，生成独立 `table inet gullix_gateway { ... }` 表与 sysctl 文件；`--masquerade` 生成 `gullix_gateway_srcnat` 链；`--no-gateway` 更新移除 nft/sysctl 文件；渲染结果通过 `nft -c -f` 语法校验；
+  - `build-package.sh` 生成包并列出内容（gullix-core/init/web/tui、install.sh、client-route.sh、build-package.sh、init 脚本、nft 模板、README）；解压后在无 `--bundle` 参数下 staging OpenWrt 安装/卸载成功。
+- fw4 机制核对：fetch OpenWrt firewall4 上游 `ruleset.uc` 确认在 `table inet fw4` 内执行 `include "/etc/nftables.d/*.nft"`，因此网关 nft 文件作为链片段自动加载，无需改 `/etc/config/firewall`；未在真实 OpenWrt 固件上执行 `fw4 reload`（见 9.6）。
+
+### 9.4 BHF-b 真实 network namespace 拓扑验证（A → B → C）
+
+环境：BHF-b（Ubuntu 22.04，root，独立 network namespaces p4gwa/p4gwb/p4gwc/p4gwd 与 veth/br-lan；不触碰生产端口/服务/state）。A、B 各用独立临时数据目录与随机高位端口运行真实 `gullix-core-linux`（含 9.2 修复）与 `gullix-web-linux`（`--no-core-autostart`）；B 的防火墙由 `install.sh --root <staging> --platform linux ...` 渲染出的真实 nft 文件在 p4gwb 内 `nft -f` 加载。未连接生产激活服务/灯塔，使用临时身份 + Web 手动信任 + 显式 `tun.join` 权限；核心通过 private mount namespace 绑定临时 `/etc/hosts`，确保不写 BHF-b 主机文件。
+
+| 验证项 | 结果 |
+| --- | --- |
+| 真实核心 TUN 命名 | A `gx-bf19979e9bb1`、B `gx-7462787aaeb1`（均符合 `gx-<12hex>`）；核心两端的 `10.240.0.0/24 dev gx-*` 路由存在 |
+| 虚拟 IP 角色 | 最终轮 A=`10.240.0.2`、B=`10.240.0.1`；此前多轮也出现 A=`10.240.0.1`、B=`10.240.0.2`（核心按公钥顺序决定发起/分配角色）；客户端路由均以实际 B TUN IP 设置并成功 |
+| Linux 客户端路由助手 | `client-route.sh add --lan-cidr 192.168.2.0/24 --gateway-ip <B_TUN_IP>` 成功自动选择唯一 `gx-*` 接口；重复 add 幂等；show 输出路由；del 清理成功 |
+| A ping C | exit 0，`3 packets transmitted, 3 received, 0% packet loss` |
+| A → C TCP 大传输 | 下载 512 KiB 成功（`BYTES=524288`） |
+| MSS clamping（AF_PACKET 抓包） | C 入向 SYN MSS `1360`；C 出向 SYN-ACK MSS `1460`；经 B 后 A 入向 SYN-ACK MSS `1360`、B 出向 SYN-ACK MSS `1360`（双向 clamp 生效） |
+| 默认无 NAT | C 的 HTTP 服务端观察到的源 IP 为 A 的实际 TUN IP（最终轮 `10.240.0.2`），B 未做源 NAT |
+| 不转发 WAN/非配置接口 | A 临时路由 `198.51.100.0/24` 经 B TUN 后 ping B 的 WAN 侧目标 `198.51.100.1`：exit 1，`2 packets transmitted, 0 received, 100% packet loss`（`iifname "gx-*" drop` 生效）；临时路由已删除 |
+| Web 与核心独立 | 停止 Web A 后 core A 仍存活且转发 ping 仍成功；重启 Web A 并重新登录后正常；Web 模板使用 `--no-core-autostart` |
+| 接口名变化/通配 | 运行中将 B 的 TUN 重命名为 `gx-aaaaaaaaaaaa` 后 A ping C 仍 exit 0；恢复原名正常 |
+| TUN 关闭清理 | Web 关闭双方 TUN 后 A/B `gx-*` 接口消失、两端核心 `10.240.*` 路由消失、A 客户端 LAN 路由自动消失；B 的 nft 规则仍加载且含 `gx-*` |
+| TUN 重建恢复 | 重新开启双方 TUN 后接口/核心路由重建，A 重新 `client-route.sh add` 后 ping C exit 0 |
+| B 核心重启恢复 | 停止并重启 B 核心进程（同数据目录），重连后 TUN 重建、nft 静态规则仍加载并匹配、A 加回路由后 ping C exit 0 |
+| 核心停止清理 | 停止核心后双方 TUN 接口与核心虚拟网段路由消失；B nft 规则仍保留在命名空间内（无接口匹配时不产生转发） |
+| 隔离与主机安全 | `hostEtcHostsUnchanged=true`（BHF-b `/etc/hosts` 未被修改）；`netnsCleaned=true`；测试日志/临时目录删除 |
+
+### 9.5 Go / 脚本测试结果
+
+- `gofmt -l tun`：无输出（已格式化）。
+- `/usr/local/go/bin/go test -count=1 ./tun`：`ok core/tun 0.006s`（含新增 `TestLinuxTunInterfaceName`）。
+- `/usr/local/go/bin/go test -count=1 ./...`：全部通过（core、account、desktopinit、devicename、engine、integration、jetty_nat、load、tui、tun、tun/tunnel、version、web 等）。
+- 重建 `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o /opt/build/out/gullix-core-linux .` 成功。
+- 所有 shell 脚本通过 `sh -n` 与 `busybox sh -n`；staging、包构建、nft 语法、真实 namespace 拓扑测试全部 PASS（见 9.3/9.4）。
+
+### 9.6 已知限制 / 未实测项
+
+- **真实 OpenWrt 硬件未实测**：当前无真实 OpenWrt 设备；procd 的 `/etc/init.d/gullix-core enable/restart`、`rc_procd`、`logread`、真实 BusyBox 固件差异与 `fw4 reload` 需在真实路由器上按 `deploy/openwrt/README.md` 第 7 节复验。已验证脚本语法（ash/BusyBox）、staging 文件生成/权限/更新/卸载、fw4 上游 include 机制与 nft 语法。
+- **普通 Linux 服务管理**：安装脚本检测非 OpenWrt 后只生成 procd 参考模板/独立 nft 表/sysctl 文件并给出提示，不自动配置 systemd/nft 加载（需管理员按文档配置）。
+- **Windows 客户端路由**：文档给出 `route add` / `New-NetRoute` 命令与持久化/接口变化注意事项；未在主机上实际执行路由修改以避免影响本机网络；未修改 Windows 客户端/安装包。
+- **Phase 2/后续未实现**：自动子网路由通告（客户端自动学习/添加/清理网关 LAN 网段）、核心网关模式与按对端网段自动路由、出口节点/全局流量模式、客户端路由持久化自动恢复、Windows GUI 路由管理、macOS 支持、opkg Makefile/UCI 页面。
+- **虚拟 IP 角色**：核心按公钥顺序决定哪一侧为分配方（`.1`）；网关 B 可能是 `.1` 或 `.2`，客户端必须读取 B 的实际 TUN 虚拟 IP，不能硬编码。
+- **BHF-b 现有 tcpdump 不可用**（环境自带 32 位 MIPS 二进制/旧 libpcap 无法正常抓包），MSS 改用隔离命名空间内 Python AF_PACKET 原始套接字采集；抓包逻辑与结果见 9.4。
+- **生产服务/灯塔/现有设备数据**：P4 未重启、停止或修改 `gullix-activation`（8788）、Nginx、生产灯塔、生产 state 或本机真实 Windows 用户数据；测试全部在临时数据目录/network namespace 内进行。

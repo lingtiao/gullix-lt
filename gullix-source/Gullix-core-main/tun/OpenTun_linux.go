@@ -5,6 +5,8 @@ package tun
 import (
 	"context"
 	"core/logger"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net"
 	"os/exec"
@@ -12,6 +14,42 @@ import (
 
 	"github.com/songgao/water"
 )
+
+const linuxTunNameMax = 15
+
+// linuxTunInterfaceName maps a logical device name to a valid Linux interface
+// name (IFNAMSIZ is 16 bytes including the terminating NUL). Peer TUN names are
+// built from a 64-character public key plus a suffix and therefore exceed the
+// kernel limit; derive a stable gx-<12 hex> name from them so gateway firewall
+// rules can match gx-* without relying on kernel-assigned tunN names.
+func linuxTunInterfaceName(name string) string {
+	if name == "" {
+		return ""
+	}
+	if len(name) <= linuxTunNameMax {
+		return name
+	}
+	if strings.HasPrefix(name, "gx-") {
+		body := strings.TrimSuffix(strings.TrimPrefix(name, "gx-"), ".gullix")
+		if len(body) >= 12 && isLowerHexString(body) {
+			return "gx-" + body[:12]
+		}
+	}
+	digest := sha256.Sum256([]byte(name))
+	return "gx-" + hex.EncodeToString(digest[:6])
+}
+
+func isLowerHexString(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	for _, ch := range s {
+		if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
+			return false
+		}
+	}
+	return true
+}
 
 type linuxTunDevice struct {
 	ifce *water.Interface
@@ -25,11 +63,13 @@ func (d *linuxTunDevice) Name() string                { return d.name }
 
 // OpenTun Linux 版本
 func OpenTun(ctx context.Context, name string, virtualIP string, cidr string) (Device, error) {
+	ifaceName := linuxTunInterfaceName(name)
 	config := water.Config{
 		DeviceType: water.TUN,
 	}
-	if name != "" {
-		cleanupCmd := exec.Command("ip", "link", "del", name)
+	config.Name = ifaceName
+	if ifaceName != "" {
+		cleanupCmd := exec.Command("ip", "link", "del", ifaceName)
 		_, _ = cleanupCmd.CombinedOutput() // 不存在也无所谓
 	}
 
