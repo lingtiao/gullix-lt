@@ -99,11 +99,12 @@ type QuicConnection struct {
 }
 
 type Tun struct {
-	tunAddr string
-	dev     *tun.Device
-	stream  *quic.Stream
-	ctx     context.Context
-	cancel  context.CancelFunc
+	tunAddr   string // remote peer TUN IP (kept for existing DTO/UI semantics)
+	localAddr string // local TUN IP assigned to this node for the peer
+	dev       *tun.Device
+	stream    *quic.Stream
+	ctx       context.Context
+	cancel    context.CancelFunc
 }
 
 const (
@@ -288,6 +289,7 @@ func (info *Info) watchConn(conn *quic.Conn) {
 			select {
 			case <-ctx.Done():
 				info.SetStatus("Offline")
+				info.notifyRoutesPeerOffline()
 				return
 			case <-ticker.C:
 				go info.tryAutoTun()
@@ -314,11 +316,13 @@ func (info *Info) watchConn(conn *quic.Conn) {
 					info.SetActiveTimeSinceConnect()
 				case <-errc:
 					info.SetStatus("Offline")
+					info.notifyRoutesPeerOffline()
 					return
 				case <-time.After(2 * time.Second):
 					info.SetStatus("Unknown")
 				case <-ctx.Done():
 					info.SetStatus("Offline")
+					info.notifyRoutesPeerOffline()
 					return
 				}
 			}
@@ -327,6 +331,7 @@ func (info *Info) watchConn(conn *quic.Conn) {
 
 	<-conn.Context().Done()
 
+	info.notifyRoutesPeerOffline()
 	SendNewDisconnectCh(info)
 
 	info.mu.Lock()
@@ -705,12 +710,16 @@ func (info *Info) StartTunMode() error {
 	NatInfoMgr.AddOccupiedIP(ctx2, ipNet)
 	committed = true
 	info.SetTun(Tun{
-		tunAddr: hostIP,
-		dev:     &dev,
-		stream:  stream,
-		ctx:     ctx2,
-		cancel:  cancel,
+		tunAddr:   hostIP,
+		localAddr: clientIP,
+		dev:       &dev,
+		stream:    stream,
+		ctx:       ctx2,
+		cancel:    cancel,
 	})
+	if m := GetManager(); m != nil && m.routes != nil {
+		go m.routes.OnPeerTunActivated(info)
+	}
 
 	return nil
 }

@@ -65,9 +65,14 @@ func CreatManager(config *AppConfig) (*NatInfoManager, error) {
 		ForwardServer: make(map[string]*ForwardServer),
 		TunIPPool:     []*IPPool{},
 	}
+	routes, err := newRouteManager(m)
+	if err != nil {
+		return nil, err
+	}
+	m.routes = routes
 	previous := GetManager()
 	SetManager(m)
-	err := m.init()
+	err = m.init()
 	if err != nil {
 		if m.Cancel != nil {
 			m.Cancel()
@@ -95,6 +100,7 @@ type NatInfoManager struct {
 	ipv6Peers         map[string]*Info
 	QUICTransport     *quic.Transport
 	Config            *AppConfig
+	routes            *RouteManager
 
 	jetty map[string]*Info
 

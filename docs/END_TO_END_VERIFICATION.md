@@ -324,7 +324,98 @@ node test.js
 - **真实 OpenWrt 硬件未实测**：当前无真实 OpenWrt 设备；procd 的 `/etc/init.d/gullix-core enable/restart`、`rc_procd`、`logread`、真实 BusyBox 固件差异与 `fw4 reload` 需在真实路由器上按 `deploy/openwrt/README.md` 第 7 节复验。已验证脚本语法（ash/BusyBox）、staging 文件生成/权限/更新/卸载、fw4 上游 include 机制与 nft 语法。
 - **普通 Linux 服务管理**：安装脚本检测非 OpenWrt 后只生成 procd 参考模板/独立 nft 表/sysctl 文件并给出提示，不自动配置 systemd/nft 加载（需管理员按文档配置）。
 - **Windows 客户端路由**：文档给出 `route add` / `New-NetRoute` 命令与持久化/接口变化注意事项；未在主机上实际执行路由修改以避免影响本机网络；未修改 Windows 客户端/安装包。
-- **Phase 2/后续未实现**：自动子网路由通告（客户端自动学习/添加/清理网关 LAN 网段）、核心网关模式与按对端网段自动路由、出口节点/全局流量模式、客户端路由持久化自动恢复、Windows GUI 路由管理、macOS 支持、opkg Makefile/UCI 页面。
+- **Phase 2/后续未实现（P4 时点）**：自动子网路由通告与 Windows GUI 管理已在 P5（第 10 节）实现；出口节点/全局流量模式、opkg Makefile/UCI 页面、macOS 仍未实现。
 - **虚拟 IP 角色**：核心按公钥顺序决定哪一侧为分配方（`.1`）；网关 B 可能是 `.1` 或 `.2`，客户端必须读取 B 的实际 TUN 虚拟 IP，不能硬编码。
 - **BHF-b 现有 tcpdump 不可用**（环境自带 32 位 MIPS 二进制/旧 libpcap 无法正常抓包），MSS 改用隔离命名空间内 Python AF_PACKET 原始套接字采集；抓包逻辑与结果见 9.4。
 - **生产服务/灯塔/现有设备数据**：P4 未重启、停止或修改 `gullix-activation`（8788）、Nginx、生产灯塔、生产 state 或本机真实 Windows 用户数据；测试全部在临时数据目录/network namespace 内进行。
+
+---
+
+## 10. P5 Phase 2：自动子网路由、按设备授权与 Web/Windows UI（2026-12-19）
+
+范围：OpenWrt/Linux 网关 Phase 2——自动子网路由通告、客户端自动安装/清理路由、按对端+CIDR 授权、Linux Web 与 Windows Flutter 入口；不做 macOS，不改激活服务/灯塔/生产 Nginx。基线提交 `0d56338`。
+
+### 10.1 修改/新增文件
+
+**核心 Go**
+- `core_grpc/core_api.proto` 及生成文件 `core_api.pb.go`/`core_api_grpc.pb.go`（以及同步的 `web-console/core_api.proto`）：新增 `PeerAdvertisedRoute`、`RouteSettings`、`RouteStatusEntry`、`RouteStatusResponse`，扩展 `GetPeerPermissionsResponse`（Routes/AccountPeer），新增 RPC `GetRouteSettings`/`SetRouteSettings`/`GetRouteStatus`。
+- `jetty_nat/lan_routes_config.go`（新）：LAN CIDR 规范化/校验、gateway-settings.json 读写（默认 auto_route=true）、per-peer 授权字段规范化、`SetLANRoutePermission`/`AllowsLANRoute`/`IsAccountPeer`、CIDR 重叠工具。
+- `jetty_nat/route_manager.go`（新）：网关共享网段配置、`AdvertiseRoutes`/`RequestRoutes` 生成与处理、客户端自动路由安装/清理/冲突检测/路由归属、`OnPeerTunActivated`/`OnPeerTunClosed`/`OnPeerOffline`/`Shutdown`、`PeerRoutes`/`RouteStatus`/`LocalTunStatus`。
+- `jetty_nat/permissions.go`、`forward_permissions.go`：`PeerPermission` 新增 `allow_lan_routes`/`deny_lan_routes`（旧 JSON 兼容）；权限加载规范化；`EnforcePeerPermissions` 触发路由重评估。
+- `jetty_nat/JettyNatInfo.go`、`grpc_handler.go`、`tun_settings.go`、`msgHandler.go`、`NatInfoManager.go`、`NatInfoConfig.go`：TUN 记录本地/远端 IP；TUN 激活/关闭/停止/离线/关闭连接/配置重载钩子；路由消息处理；管理器初始化/关闭路由清理。
+- `tun/managed_routes.go`、`managed_routes_linux.go`、`managed_routes_windows.go`、`managed_routes_other.go`、`managed_routes_interfaces.go`、`managed_routes_parse.go`（新）：Linux `ip -4 route` 与 Windows 非持久 `netsh ... store=active` 命令构建/执行、路由表解析、接口网段列举。
+- `engine/desktop_rpc.go`：权限 `lan.route` 设置、GetPeerPermissions 返回 Routes/AccountPeer/已授权网段 grants、路由设置/状态 RPC。
+- `web/core.go`、`web/handlers.go`、`web/routes.go`（新）：权限详情（grants/routes/accountPeer）、`GET /api/routes`、`POST /api/routes/settings`、OpenWrt `gateway.conf` 的 `LAN_CIDR` 尽力同步（多网段时不改并告警）。
+- `web/static/app.js`：设置页“局域网网关与自动路由”面板（自动路由开关、共享 LAN CIDR 增删、对端路由状态/冲突/错误、刷新并重新通告）；设备权限弹窗“对端共享局域网路由”逐网段允许开关；全部操作经认证+CSRF，错误提示。
+- `deploy/openwrt/install.sh`、`deploy/openwrt/README.md`：`--gateway --lan-cidr` 同步写入 `gateway-settings.json`（保留 auto_route），`--no-gateway`/`--uninstall` 清空共享网段；README 增加 Phase 2 配置/权限/安全/UI/验证说明。
+
+**Flutter/Windows**
+- `gullix-windows/lib/generated/core_grpc/*`：由更新后的 proto 重新生成。
+- `lib/core/models.dart`、`gateway_native.dart`、`gateway_demo.dart`：`PeerAdvertisedRoute`、`CoreRouteStatus` 模型与 `peerRoutes`/`routeStatus`/`setAutoRoute` 实现。
+- `lib/ui/peer_permissions.dart`、`lib/ui/pages.dart`：设备权限弹窗增加对端共享局域网路由列表与逐网段开关；设置页增加自动路由总开关、对端路由状态/错误提示。
+- `test/peer_permissions_test.dart`：新增跨账号共享 LAN 路由默认拒绝与逐网段授权切换测试。
+
+### 10.2 设计与兼容性要点
+
+- **网关共享网段**：`<data-dir>/config/gateway-settings.json` 字段 `shared_lans`（最多 8 条、规范化、不允许重叠/重复）与 `auto_route`（默认 true，缺失时默认 true）。拒绝 `0.0.0.0/0`、`0.0.0.0/8`、回环、链路本地、组播、保留和 `10.240.0.0/16` TUN 重叠网段。安装脚本 staging 验证：`--gateway --lan-cidr` 写入核心配置；更新为新 CIDR 时保留用户 `auto_route=false`；`--no-gateway` 与 `--uninstall` 清空 `shared_lans` 且保留 `auto_route`（卸载默认保留数据目录）。
+- **通告协议**：复用现有已认证节点控制流 gRPC，新增 `AdvertiseRoutes`/`RequestRoutes` JSON 控制消息，载荷 `{version, gateway_ip, shared_lans}`。TUN 建立后双方发送自身通告并请求对端通告；仅对在线/已认证/已授权 `tun.join` 且 TUN 激活的对端发送；TUN 关闭/共享网段清空/权限撤销时发送空通告撤回，对端离线时本端直接清理。旧版本对端对未知消息类型返回失败但不影响连接，新版本忽略发送失败（不自动安装路由，仍可手工路由）。
+- **客户端授权**：同激活 Key 默认逐网段允许（需 `tun.join`；可逐网段写入 `deny_lan_routes` 拒绝）；跨 Key/手动信任默认拒绝，需逐网段 `allow_lan_routes` 且 `tun.join` 已授权；`auto_route` 总开关默认开。权限经 `config/peer-permissions.json` 持久化，旧文件无新字段可正常加载；gRPC `SetPeerPermission` 使用 `Capability="lan.route", Network=<CIDR>`。
+- **路由归属/清理/冲突**：核心只在内存中记录自己安装的路由（peer pubkey + CIDR + gateway + interface），只删除这些路由；启动/清理不删除外部路由。与本机接口网段、现有系统路由（忽略默认路由与自身已管理路由）、其他对端已管理路由重叠时拒绝安装并报告 `conflict`（带具体重叠来源）；无效/保留/TUN 重叠通告项被过滤；不安装默认路由、不做 DNS/DHCP/WAN 出口。对端离线/断开、TUN 关闭、权限撤销、解除信任、网段撤回、核心停止、auto_route 关闭均自动清理。
+- **角色无关**：路由下一跳/网关使用实际对端 TUN 虚拟 IP（`.1`/`.2` 由核心按公钥顺序决定），不依赖固定接口名（`gx-*`）。
+
+### 10.3 Go / 脚本测试结果
+
+- BHF-b `gofmt` 格式化；`/usr/local/go/bin/go test -count=1 ./...` **全部通过**（core、account、desktopinit、devicename、engine、integration、jetty_nat、load、tui、tun、tun/tunnel、version、web、core_grpc）。
+- 新增/扩展 Go 测试覆盖：
+  - `jetty_nat/lan_routes_test.go`：CIDR 校验/规范化、拒绝非法/默认/回环/链路本地/组播/保留/TUN 重叠/重复/重叠/超 8 条；settings 默认/持久化/旧文件默认 auto_route=true/invalid 不落盘；同账号默认允许/逐 CIDR 拒绝、跨账号默认拒绝/显式授予/撤销、`tun.join` 必需、旧权限文件兼容/持久化。
+  - `jetty_nat/route_manager_test.go`：同账号/跨账号通告安装、幂等、更新替换、空通告清理、撤权/TUN 权限撤销清理、auto_route 开关、冲突（本机接口/系统路由/其他对端）与冲突解除后重新安装、TUN 关闭/对端离线/Shutdown 清理且不误删外部路由、无效网段过滤、网关 IP 不匹配拒绝、TUN 未开启/未激活忽略、通告载荷（GatewayIP/SharedLANs）与撤回、TUN 关闭发送空通告。
+  - `tun/managed_routes_test.go`：Linux/Windows 路由命令生成、非法输入拒绝、Linux `ip route` 解析、Windows `route print -4` 解析。
+  - `engine/routes_rpc_test.go`：`lan.route` 参数校验、`tun.join` + `lan.route` 组合、GetPeerPermissions 返回 lan.route grants/AccountPeer、路由设置默认/非法 CIDR 拒绝。
+  - `web/server_test.go`/`routes_test.go`：权限详情 routes/accountPeer、`lan.route` 请求转发与参数校验、`GET/POST /api/routes`、非法 CIDR、OpenWrt `gateway.conf` 单网段同步/多网段告警不改写/清空同步。
+- 脚本：`sh -n` 与 `busybox sh -n` 通过 `install.sh`（含 Phase 2 sync）；staging 生命周期测试通过：初始 `shared_lans=[192.168.2.0/24]`、`auto_route=true` → 用户设 false 后更新 `192.168.9.0/24` 保留 false → `--no-gateway` 清空 shared_lans 保留 false → `--uninstall` 保留数据目录并维持 `shared_lans=[]/auto_route=false`。
+
+### 10.4 BHF-b 真实 network namespace P5 验证（自动路由）
+
+环境同 P4：BHF-b（Ubuntu 22.04，root，独立 netns p5gwa/b/c/d + veth/br-lan），真实 `gullix-core-linux`（含 Phase 2）与重新构建的 `gullix-web-linux`；未连接生产激活/灯塔，临时身份 + Web 手动信任 + 显式 `tun.join`（跨账号场景）；B 的 nft 由 `install.sh --root <staging> --platform linux --gateway --lan-cidr ...` 渲染并加载（同时验证 staging 生成 `gateway-settings.json`：`shared_lans=[192.168.2.0/24]`、`auto_route=true`）；核心用 private mount namespace 隔离 `/etc/hosts`。
+
+| 验证项 | 结果 |
+| --- | --- |
+| 网关 Web 设置共享网段 | B `POST /api/routes/settings {sharedLans:["192.168.2.0/24"],autoRoute:true}` 200；B 数据目录 `config/gateway-settings.json` 写入 `{"shared_lans":["192.168.2.0/24"],"auto_route":true}`；响应 settings 正确 |
+| 跨账号默认拒绝 | A 无 `lan.route` 授权时收到 B 通告：A `/api/routes` 对该网段 `authorized=false, installed=false, state="denied", detail="未授权访问该局域网网段"`；OS 无 `192.168.2.0/24` 路由；ping C 失败（exit 2） |
+| 显式授权后自动安装 | A `POST /api/devices/permissions {capability:"lan.route",network:"192.168.2.0/24"}` 200；无需手工路由，OS 自动出现 `192.168.2.0/24 via <B_TUN_IP> dev gx-*`（最终轮 TUN A=`gx-a125b6d7f96c`/10.240.0.2、B=`gx-7d0f90fddf6b`/10.240.0.1）；状态 `authorized=true, installed=true, state="installed"`；ping C 3/3 0% 丢包；TCP 下载 512 KiB 成功；C 观察源 IP 为 A 的 TUN IP（无 NAT） |
+| 撤销授权清理 | A 撤销该 `lan.route`：路由状态变 `denied`、OS 路由删除、ping C 失败（exit 2）；重新授权后自动恢复安装 |
+| 自动路由总开关 | A `POST /api/routes/settings {autoRoute:false}`：自动路由删除、状态 `disabled`、ping 失败；改回 true：按已通告网段自动重新安装 |
+| 冲突拒绝 | A 预置外部路由 `192.168.99.0/24 dev vAB` 并授权该 CIDR；B 通告 `[192.168.2.0/24, 192.168.99.0/24]`：A `192.168.99.0/24` 状态 `conflict`（detail `与系统现有路由 192.168.99.0/24 重叠`），未安装 TUN 路由（原外部路由保留），有效的 `192.168.2.0/24` 仍 installed；B 移除该网段后状态/外路由清理 |
+| 非法网段拒绝 | B `POST /api/routes/settings` 提交 `0.0.0.0/0` → HTTP 400，`10.240.0.0/24` → HTTP 400；配置未被写入 |
+| 网关配置移除/恢复 | B 清空 `sharedLans` → 空通告/撤回，A 自动路由删除；B 重新添加 → A 自动路由恢复 |
+| 网关 TUN 关闭/开启 | B 关闭 TUN → TUN/路由清理；重新开启（必要时重连）后 TUN 重建、A 自动路由恢复（无需手工 `ip route`） |
+| 断开/重连 | A 断开对端 → A TUN 自动路由清理；重连 A→B、启用双方 TUN 后自动路由恢复 |
+| 默认路由/WAN | A 路由表中无默认路由；ping B 的 WAN 侧目标 198.51.100.1 失败（无默认/自动 WAN 路由） |
+| 核心停止清理 | 停止 A/B 核心后 TUN 接口与自动路由消失；B nft 规则保留（无匹配接口不转发） |
+| 隔离 | `hostEtcHostsUnchanged=true`、`netnsCleaned=true`；临时目录/进程/端口清理；生产服务未触碰 |
+
+### 10.5 Flutter / Windows 验证与构建
+
+- `dart analyze --fatal-infos`：通过（No issues found）；`flutter test --no-pub`：**80 passed / 6 skipped**（新增 `advertised LAN routes are denied by default and toggle lan.route grant` 通过）。
+- Windows core：BHF-b 交叉编译（`CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o ... .`）成功，更新 `gullix-windows/runtime/gullix-core.exe`（gitignored，不提交）。
+- Windows 客户端：`flutter build windows --release --no-pub --dart-define=GULLIX_VERSION=26.3.0` 成功；`build-windows.ps1 -ReuseRelease -InstallerCompiler 'D:\software\Inno Setup 6\ISCC.exe'` 成功重打包：
+  - `dist/Gullix-26.3.0-windows-amd64.zip`
+  - `dist/Gullix-26.3.0-windows-amd64-Setup.exe`
+  - `dist/Gullix-Windows-amd64-Setup.exe` / `dist/Gullix-Windows-Setup.exe`
+  - zip/安装包包含新的 `runtime/gullix-core.exe`（P5 交叉编译产物）与新 Flutter app；未运行安装器，未改已安装的 `C:\Program Files\Gullix` 与真实 `%APPDATA%\Gullix` 用户数据。
+- **Windows 真实 TUN/路由冒烟未执行**：当前会话 `ADMIN=False`（非管理员），无法创建 Wintun 适配器/修改系统路由而不干扰主机；Go 侧 Windows 路由命令生成与 `route print` 解析已由单测覆盖。手工验证步骤：以管理员运行便携版，使用隔离临时数据目录/端口，与真实/隔离对端建立 TUN，在设备权限允许 LAN 路由后检查 `route print -4` 出现经 Gullix TUN 的 CIDR 路由、访问对端 LAN 成功，断开/关闭 TUN 后路由消失；不要在现有真实用户数据上覆盖测试。
+
+### 10.6 清理与生产未受影响
+
+- 本机/BHF-b 的 P5 临时文件（`/tmp/p5*`、本地 `p5tools`/P5 临时脚本/tar）已清理；P5 测试 netns、进程、端口已清理；未触碰生产 `gullix-activation`（8788，MainPID 28218）、Nginx、生产灯塔、生产 state/admin-token。
+- Flutter 构建工具生成的无关平台插件注册文件（linux/macos/windows generated_plugin_registrant 等）在提交前还原，不纳入本次提交；Flutter 生成的 proto 文件（core_api.pb*.dart）为本次功能所需并提交。
+- 最终提交与工作区状态见交付报告；不包含真实 Key/token/口令、日志、zip。
+
+### 10.7 已知限制 / 未完成项
+
+- 真实 OpenWrt 硬件与真实固件 procd/fw4 reload 未实测；OpenWrt nft 仍按 Phase 1 单一 `LAN_CIDR` 放行，Web 配置多个共享 LAN 时需用 `install.sh --gateway --lan-cidr` 更新防火墙（Web 对多网段只告警、不自动改 nft）。
+- 真实 Windows↔OpenWrt 双机全流程、Windows 真实 Wintun/路由冒烟因非管理员未实测；已构建新版 zip/Setup。
+- 未用旧版本核心二进制做双端兼容实测；控制消息兼容策略为未知类型返回失败、发送端忽略错误，旧版本仍可手工路由。
+- 同账号默认允许由 Go 单测覆盖；真实 netns 使用跨账号手动信任 + `tun.join` + `lan.route` 授权验证（未在本轮启动隔离账户服务构造同账号真实连接）。
+- 未实现：出口节点/全流量 WAN、NAT 产品化、DNS/DHCP、自动网段发现、host 级客户端访问控制、TUI 专用路由面板、opkg Makefile/UCI 页面、macOS。
+- `auto_route` 关闭或手动路由模式仍兼容 `client-route.sh`/`route add`；自动路由管理器不会覆盖已有外部路由，冲突在 Web/客户端状态中显示；Windows 路由采用非持久 `store=active`，核心/接口清理时移除，重启后依赖自动重新通告恢复。

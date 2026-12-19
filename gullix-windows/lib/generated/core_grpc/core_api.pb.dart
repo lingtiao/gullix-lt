@@ -2968,12 +2968,122 @@ class GetPeerPermissionsRequest extends $pb.GeneratedMessage {
   void clearPublicKey() => $_clearField(1);
 }
 
+class PeerAdvertisedRoute extends $pb.GeneratedMessage {
+  factory PeerAdvertisedRoute({
+    $core.String? network,
+    $core.bool? authorized,
+    $core.bool? installed,
+    $core.String? state,
+    $core.String? detail,
+  }) {
+    final result = PeerAdvertisedRoute._();
+    if (network != null) result.network = network;
+    if (authorized != null) result.authorized = authorized;
+    if (installed != null) result.installed = installed;
+    if (state != null) result.state = state;
+    if (detail != null) result.detail = detail;
+    return result;
+  }
+
+  PeerAdvertisedRoute._();
+
+  factory PeerAdvertisedRoute.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      PeerAdvertisedRoute()..mergeFromBuffer(data, registry);
+  factory PeerAdvertisedRoute.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      PeerAdvertisedRoute()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'PeerAdvertisedRoute',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'JettyNat'),
+      createEmptyInstance: PeerAdvertisedRoute.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'Network', protoName: 'Network')
+    ..aOB(2, _omitFieldNames ? '' : 'Authorized', protoName: 'Authorized')
+    ..aOB(3, _omitFieldNames ? '' : 'Installed', protoName: 'Installed')
+    ..aOS(4, _omitFieldNames ? '' : 'State', protoName: 'State')
+    ..aOS(5, _omitFieldNames ? '' : 'Detail', protoName: 'Detail')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  PeerAdvertisedRoute clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  PeerAdvertisedRoute copyWith(void Function(PeerAdvertisedRoute) updates) =>
+      super.copyWith((message) => updates(message as PeerAdvertisedRoute))
+          as PeerAdvertisedRoute;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core
+      .Deprecated('Use PeerAdvertisedRoute() / PeerAdvertisedRoute.new instead')
+  static PeerAdvertisedRoute create() => PeerAdvertisedRoute._();
+  static $pb.GeneratedMessage $_createMessage() => PeerAdvertisedRoute._();
+  @$core.override
+  PeerAdvertisedRoute createEmptyInstance() => PeerAdvertisedRoute._();
+  @$core.pragma('dart2js:noInline')
+  static PeerAdvertisedRoute getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<PeerAdvertisedRoute>(
+          PeerAdvertisedRoute.$_createMessage);
+  static PeerAdvertisedRoute? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get network => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set network($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasNetwork() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearNetwork() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.bool get authorized => $_getBF(1);
+  @$pb.TagNumber(2)
+  set authorized($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasAuthorized() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearAuthorized() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.bool get installed => $_getBF(2);
+  @$pb.TagNumber(3)
+  set installed($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasInstalled() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearInstalled() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get state => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set state($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasState() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearState() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get detail => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set detail($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasDetail() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearDetail() => $_clearField(5);
+}
+
 class GetPeerPermissionsResponse extends $pb.GeneratedMessage {
   factory GetPeerPermissionsResponse({
     $core.Iterable<PeerPermissionGrant>? grants,
+    $core.Iterable<PeerAdvertisedRoute>? routes,
+    $core.bool? accountPeer,
   }) {
     final result = GetPeerPermissionsResponse._();
     if (grants != null) result.grants.addAll(grants);
+    if (routes != null) result.routes.addAll(routes);
+    if (accountPeer != null) result.accountPeer = accountPeer;
     return result;
   }
 
@@ -2992,6 +3102,9 @@ class GetPeerPermissionsResponse extends $pb.GeneratedMessage {
       createEmptyInstance: GetPeerPermissionsResponse.$_createMessage)
     ..pPM<PeerPermissionGrant>(1, _omitFieldNames ? '' : 'Grants',
         protoName: 'Grants', subBuilder: PeerPermissionGrant.$_createMessage)
+    ..pPM<PeerAdvertisedRoute>(2, _omitFieldNames ? '' : 'Routes',
+        protoName: 'Routes', subBuilder: PeerAdvertisedRoute.$_createMessage)
+    ..aOB(3, _omitFieldNames ? '' : 'AccountPeer', protoName: 'AccountPeer')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -3023,6 +3136,350 @@ class GetPeerPermissionsResponse extends $pb.GeneratedMessage {
 
   @$pb.TagNumber(1)
   $pb.PbList<PeerPermissionGrant> get grants => $_getList(0);
+
+  @$pb.TagNumber(2)
+  $pb.PbList<PeerAdvertisedRoute> get routes => $_getList(1);
+
+  @$pb.TagNumber(3)
+  $core.bool get accountPeer => $_getBF(2);
+  @$pb.TagNumber(3)
+  set accountPeer($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasAccountPeer() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearAccountPeer() => $_clearField(3);
+}
+
+class RouteSettings extends $pb.GeneratedMessage {
+  factory RouteSettings({
+    $core.Iterable<$core.String>? sharedLANs,
+    $core.bool? autoRoute,
+  }) {
+    final result = RouteSettings._();
+    if (sharedLANs != null) result.sharedLANs.addAll(sharedLANs);
+    if (autoRoute != null) result.autoRoute = autoRoute;
+    return result;
+  }
+
+  RouteSettings._();
+
+  factory RouteSettings.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RouteSettings()..mergeFromBuffer(data, registry);
+  factory RouteSettings.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RouteSettings()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'RouteSettings',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'JettyNat'),
+      createEmptyInstance: RouteSettings.$_createMessage)
+    ..pPS(1, _omitFieldNames ? '' : 'SharedLANs', protoName: 'SharedLANs')
+    ..aOB(2, _omitFieldNames ? '' : 'AutoRoute', protoName: 'AutoRoute')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RouteSettings clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RouteSettings copyWith(void Function(RouteSettings) updates) =>
+      super.copyWith((message) => updates(message as RouteSettings))
+          as RouteSettings;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use RouteSettings() / RouteSettings.new instead')
+  static RouteSettings create() => RouteSettings._();
+  static $pb.GeneratedMessage $_createMessage() => RouteSettings._();
+  @$core.override
+  RouteSettings createEmptyInstance() => RouteSettings._();
+  @$core.pragma('dart2js:noInline')
+  static RouteSettings getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<RouteSettings>(
+          RouteSettings.$_createMessage);
+  static RouteSettings? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $pb.PbList<$core.String> get sharedLANs => $_getList(0);
+
+  @$pb.TagNumber(2)
+  $core.bool get autoRoute => $_getBF(1);
+  @$pb.TagNumber(2)
+  set autoRoute($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasAutoRoute() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearAutoRoute() => $_clearField(2);
+}
+
+class RouteStatusEntry extends $pb.GeneratedMessage {
+  factory RouteStatusEntry({
+    $core.String? publicKey,
+    $core.String? peerName,
+    $core.String? network,
+    $core.String? gatewayIP,
+    $core.String? interface,
+    $core.bool? authorized,
+    $core.bool? installed,
+    $core.String? state,
+    $core.String? detail,
+    $core.String? updatedAt,
+  }) {
+    final result = RouteStatusEntry._();
+    if (publicKey != null) result.publicKey = publicKey;
+    if (peerName != null) result.peerName = peerName;
+    if (network != null) result.network = network;
+    if (gatewayIP != null) result.gatewayIP = gatewayIP;
+    if (interface != null) result.interface = interface;
+    if (authorized != null) result.authorized = authorized;
+    if (installed != null) result.installed = installed;
+    if (state != null) result.state = state;
+    if (detail != null) result.detail = detail;
+    if (updatedAt != null) result.updatedAt = updatedAt;
+    return result;
+  }
+
+  RouteStatusEntry._();
+
+  factory RouteStatusEntry.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RouteStatusEntry()..mergeFromBuffer(data, registry);
+  factory RouteStatusEntry.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RouteStatusEntry()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'RouteStatusEntry',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'JettyNat'),
+      createEmptyInstance: RouteStatusEntry.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'PublicKey', protoName: 'PublicKey')
+    ..aOS(2, _omitFieldNames ? '' : 'PeerName', protoName: 'PeerName')
+    ..aOS(3, _omitFieldNames ? '' : 'Network', protoName: 'Network')
+    ..aOS(4, _omitFieldNames ? '' : 'GatewayIP', protoName: 'GatewayIP')
+    ..aOS(5, _omitFieldNames ? '' : 'Interface', protoName: 'Interface')
+    ..aOB(6, _omitFieldNames ? '' : 'Authorized', protoName: 'Authorized')
+    ..aOB(7, _omitFieldNames ? '' : 'Installed', protoName: 'Installed')
+    ..aOS(8, _omitFieldNames ? '' : 'State', protoName: 'State')
+    ..aOS(9, _omitFieldNames ? '' : 'Detail', protoName: 'Detail')
+    ..aOS(10, _omitFieldNames ? '' : 'UpdatedAt', protoName: 'UpdatedAt')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RouteStatusEntry clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RouteStatusEntry copyWith(void Function(RouteStatusEntry) updates) =>
+      super.copyWith((message) => updates(message as RouteStatusEntry))
+          as RouteStatusEntry;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use RouteStatusEntry() / RouteStatusEntry.new instead')
+  static RouteStatusEntry create() => RouteStatusEntry._();
+  static $pb.GeneratedMessage $_createMessage() => RouteStatusEntry._();
+  @$core.override
+  RouteStatusEntry createEmptyInstance() => RouteStatusEntry._();
+  @$core.pragma('dart2js:noInline')
+  static RouteStatusEntry getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<RouteStatusEntry>(
+          RouteStatusEntry.$_createMessage);
+  static RouteStatusEntry? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get publicKey => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set publicKey($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPublicKey() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPublicKey() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get peerName => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set peerName($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasPeerName() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearPeerName() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get network => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set network($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasNetwork() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearNetwork() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get gatewayIP => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set gatewayIP($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasGatewayIP() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearGatewayIP() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get interface => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set interface($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasInterface() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearInterface() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.bool get authorized => $_getBF(5);
+  @$pb.TagNumber(6)
+  set authorized($core.bool value) => $_setBool(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasAuthorized() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearAuthorized() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $core.bool get installed => $_getBF(6);
+  @$pb.TagNumber(7)
+  set installed($core.bool value) => $_setBool(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasInstalled() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearInstalled() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $core.String get state => $_getSZ(7);
+  @$pb.TagNumber(8)
+  set state($core.String value) => $_setString(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasState() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearState() => $_clearField(8);
+
+  @$pb.TagNumber(9)
+  $core.String get detail => $_getSZ(8);
+  @$pb.TagNumber(9)
+  set detail($core.String value) => $_setString(8, value);
+  @$pb.TagNumber(9)
+  $core.bool hasDetail() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearDetail() => $_clearField(9);
+
+  @$pb.TagNumber(10)
+  $core.String get updatedAt => $_getSZ(9);
+  @$pb.TagNumber(10)
+  set updatedAt($core.String value) => $_setString(9, value);
+  @$pb.TagNumber(10)
+  $core.bool hasUpdatedAt() => $_has(9);
+  @$pb.TagNumber(10)
+  void clearUpdatedAt() => $_clearField(10);
+}
+
+class RouteStatusResponse extends $pb.GeneratedMessage {
+  factory RouteStatusResponse({
+    RouteSettings? settings,
+    $core.Iterable<RouteStatusEntry>? routes,
+    $core.bool? tunActive,
+    $core.String? tunInterface,
+    $core.String? tunLocalIP,
+  }) {
+    final result = RouteStatusResponse._();
+    if (settings != null) result.settings = settings;
+    if (routes != null) result.routes.addAll(routes);
+    if (tunActive != null) result.tunActive = tunActive;
+    if (tunInterface != null) result.tunInterface = tunInterface;
+    if (tunLocalIP != null) result.tunLocalIP = tunLocalIP;
+    return result;
+  }
+
+  RouteStatusResponse._();
+
+  factory RouteStatusResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RouteStatusResponse()..mergeFromBuffer(data, registry);
+  factory RouteStatusResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RouteStatusResponse()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'RouteStatusResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'JettyNat'),
+      createEmptyInstance: RouteStatusResponse.$_createMessage)
+    ..aOM<RouteSettings>(1, _omitFieldNames ? '' : 'Settings',
+        protoName: 'Settings', subBuilder: RouteSettings.$_createMessage)
+    ..pPM<RouteStatusEntry>(2, _omitFieldNames ? '' : 'Routes',
+        protoName: 'Routes', subBuilder: RouteStatusEntry.$_createMessage)
+    ..aOB(3, _omitFieldNames ? '' : 'TunActive', protoName: 'TunActive')
+    ..aOS(4, _omitFieldNames ? '' : 'TunInterface', protoName: 'TunInterface')
+    ..aOS(5, _omitFieldNames ? '' : 'TunLocalIP', protoName: 'TunLocalIP')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RouteStatusResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RouteStatusResponse copyWith(void Function(RouteStatusResponse) updates) =>
+      super.copyWith((message) => updates(message as RouteStatusResponse))
+          as RouteStatusResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core
+      .Deprecated('Use RouteStatusResponse() / RouteStatusResponse.new instead')
+  static RouteStatusResponse create() => RouteStatusResponse._();
+  static $pb.GeneratedMessage $_createMessage() => RouteStatusResponse._();
+  @$core.override
+  RouteStatusResponse createEmptyInstance() => RouteStatusResponse._();
+  @$core.pragma('dart2js:noInline')
+  static RouteStatusResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<RouteStatusResponse>(
+          RouteStatusResponse.$_createMessage);
+  static RouteStatusResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  RouteSettings get settings => $_getN(0);
+  @$pb.TagNumber(1)
+  set settings(RouteSettings value) => $_setField(1, value);
+  @$pb.TagNumber(1)
+  $core.bool hasSettings() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSettings() => $_clearField(1);
+  @$pb.TagNumber(1)
+  RouteSettings ensureSettings() => $_ensure(0);
+
+  @$pb.TagNumber(2)
+  $pb.PbList<RouteStatusEntry> get routes => $_getList(1);
+
+  @$pb.TagNumber(3)
+  $core.bool get tunActive => $_getBF(2);
+  @$pb.TagNumber(3)
+  set tunActive($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasTunActive() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearTunActive() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get tunInterface => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set tunInterface($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasTunInterface() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearTunInterface() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get tunLocalIP => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set tunLocalIP($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasTunLocalIP() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearTunLocalIP() => $_clearField(5);
 }
 
 class SetPeerPermissionRequest extends $pb.GeneratedMessage {

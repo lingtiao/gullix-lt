@@ -463,9 +463,9 @@ MVP 可继续使用 JSON 文件 + 原子重命名，但建议直接使用 SQLite
 
 - Gullix 虚拟 IP 只分配给运行核心并启用 TUN 的端点（如主机 A、路由器 B）；**不给网关后方的普通主机分配虚拟 IP**。
 - 网关后方主机保持原有局域网 IP（如 `192.168.2.10`），通过路由与转发访问。
-- 核心在 Linux 上只维护 `Tun_IP_Pool` 虚拟网段路由（`tun/OpenTun_linux.go`）；**Phase 1（P4）已通过 `deploy/openwrt/` 提供 OpenWrt/Linux 网关安装脚本、procd 服务、fw4/nftables 转发与 MSS 限制、可选 Web 和 Linux 客户端静态路由辅助脚本**。自动子网路由通告、核心网关模式开关、出口节点配置仍属 Phase 2/后续，未实现。
+- **Phase 1（P4）** 已通过 `deploy/openwrt/` 提供 OpenWrt/Linux 网关安装脚本、procd 服务、fw4/nftables 转发与 MSS 限制、可选 Web 和 Linux 客户端静态路由辅助脚本。**Phase 2（P5）** 已实现自动子网路由：网关共享 LAN 网段配置（`config/gateway-settings.json`，最多 8 条，安装脚本 `--lan-cidr` 同步）、通过已认证节点控制流的 `AdvertiseRoutes`/`RequestRoutes` 通告、客户端自动安装/清理 OS 路由、按对端+CIDR 的 `lan.route` 授权、冲突检测与 Linux Web / Windows Flutter UI 入口。
 - 核心不提供 DHCP、DNS 或 NAT 功能，这些由路由器/系统负责。
-- Phase 1 客户端 A 到网关 LAN 网段的路由仍由管理员手工添加（Windows 系统路由命令或 Linux `client-route.sh`），不自动通告。
+- 客户端 A 到网关 LAN 网段的路由默认由核心自动管理（同账号默认允许；跨账号/手动信任需逐网段 `lan.route` 授权；总开关 `auto_route` 默认开启）；仍保留手工 Windows 路由命令 / Linux `client-route.sh` 作为关闭自动路由时的兼容方式。
 - **Linux TUN 接口命名（P4 网关缺陷修复）**：Linux `IFNAMSIZ` 最长 15 字符；Phase 1 修复 `tun/OpenTun_linux.go`，把逻辑名 `gx-<hash>.gullix` 映射为合法接口名 `gx-<12位十六进制>`（空名字仍用内核默认，≤15 字符名字保持）。`/etc/hosts` 别名逻辑名不变。防火墙用 `iifname/oifname "gx-*"` 通配，不依赖固定接口名。
 
 ### 16.2 典型拓扑
@@ -524,9 +524,18 @@ sh install.sh --gateway --lan-if br-lan --lan-cidr 192.168.2.0/24 --name LAN-B-G
 - **接口名与热插拔**：核心修复后对端 TUN 接口名为 `gx-<12位hex>`，nft 使用 `iifname/oifname "gx-*"` 通配，不依赖固定 hash 或 `tunN`，无需额外 hotplug 脚本；TUN 关闭/重建后静态规则仍保留并在新接口出现时自动匹配。测试中已通过将 B 的 TUN 重命名为另一个 `gx-*` 名称验证转发继续正常。
 - **普通 Linux**：同一模板渲染为带 `table inet gullix_gateway { ... }` 包装的独立表（`/etc/nftables.d/gullix-gateway.nft`），不自动接入 fw4；安装脚本明确提示并生成 sysctl 文件，管理员用 `sysctl --system` + `nft -f ...` 手工加载，并自行配置服务管理与开机加载。
 
-### 16.5 主机 A 侧路由（Phase 1 手工/辅助脚本）
+### 16.5 主机 A 侧路由（Phase 2 自动路由已实现；保留手工/辅助方式）
 
-Phase 1 不做自动子网路由通告。A 在 TUN 建立后手工添加经 Gullix TUN 到 B 局域网网段的静态路由（管理员/root 权限）；**下一跳必须是 B 实际获得的 Gullix TUN 虚拟 IP**（核心按公钥顺序决定发起方，B 可能为 `.1` 或 `.2`，不要硬编码 `10.240.0.1`，用 B 上 `ip -4 addr show dev gx-*` 或客户端界面确认）：
+**自动路由（Phase 2，默认）**：网关 B 在 `<data-dir>/config/gateway-settings.json` 配置 `shared_lans`（或由 `install.sh --gateway --lan-cidr` 同步）后，对已信任、在线、双方 TUN 激活且获准 `tun.join` 的对端通过控制流发送 `AdvertiseRoutes {version, gateway_ip, shared_lans}`；客户端核心校验通告网关 IP、过滤保留/无效网段后，按授权策略安装路由：
+- 同激活 Key（account peer）：默认允许对端通告的每个 LAN 网段（需 `tun.join`；可在权限中逐网段加入 `deny_lan_routes` 关闭）。
+- 跨 Key/手动信任：默认拒绝；需在设备权限中对该对端+CIDR 显式授予 `lan.route`（存入 `allow_lan_routes`），且 `tun.join` 必须已授权。
+- 全局 `auto_route` 开关默认 true；关闭时清理自动路由并保留手动路由能力。
+- Linux 使用 `ip -4 route add <CIDR> via <对端TUN虚拟IP> dev gx-*`，Windows 使用非持久 `netsh ... store=active` 绑定对端 TUN 接口；核心记录归属，只删除自己安装的路由。
+- 与本地接口网段、系统已有路由、其他对端已安装路由冲突时拒绝安装并报告 `conflict`/`error`，不覆盖；自动路由不会安装默认路由。
+- 对端离线/断开、TUN 关闭、权限撤销、解除信任、网关清空/移除共享网段、核心停止时自动清理；重连/恢复配置/重新授权后自动重新安装。
+- 权限、状态与总开关在 Linux `gullix-web`（设置页“局域网网关与自动路由”、设备权限弹窗“对端共享局域网路由”）和 Windows Flutter（设置页总开关/状态、设备权限逐网段开关）中展示与操作。
+
+**手工方式（关闭自动路由/排查时仍可用）**：A 在 TUN 建立后手工添加经 Gullix TUN 到 B 局域网网段的静态路由（管理员/root 权限）；**下一跳必须是 B 实际获得的 Gullix TUN 虚拟 IP**（核心按公钥顺序决定发起方，B 可能为 `.1` 或 `.2`，不要硬编码 `10.240.0.1`，用 B 上 `ip -4 addr show dev gx-*` 或客户端界面确认）：
 
 ```powershell
 # Windows：<B_TUN_IP> 替换为网关 B 的 Gullix 虚拟 IP
@@ -585,21 +594,21 @@ ip route add 192.168.2.0/24 via <B_TUN_IP> dev gx-<12位hex>
 - 网关只对已信任且已允许 TUN（`tun.join`）的 Gullix 对端转发；未授权设备不得把网关当作跳板；跨 Key/手动信任默认拒绝 TUN，需显式授权。
 - Phase 1 nft 规则只允许配置的 `gx-* ↔ LAN_IF` 与 LAN 网段转发，LAN 回程仅 `established,related`；其他从 `gx-*` 进入的转发（包括 WAN）被显式丢弃，默认不开启 MASQUERADE/默认路由/出口节点。
 - 网关核心以 root 运行（TUN/路由/防火墙所需）；可选 Web 仅监听 `127.0.0.1:8787`、口令文件 600、`--no-core-autostart` 不管理核心生命周期。
-- 子网路由、NAT、出口节点配置必须有明确开关与审计/文档说明，避免默认开放整个局域网；Phase 1 的 `--gateway` 必须显式给 `--lan-cidr`，`--masquerade` 默认关闭。
-- 地址段冲突检测、自动路由清理、按对端网段授权与自动路由通告仍属 Phase 2 未实现项，当前需管理员手工确认路由冲突与对端授权。
+- 子网路由、NAT、出口节点配置必须有明确开关与审计/文档说明，避免默认开放整个局域网；`--gateway` 必须显式给 `--lan-cidr`，`--masquerade` 默认关闭。
+- Phase 2 已实现地址段冲突检测（本机接口/系统路由/其他对端路由）、自动路由清理、按对端+CIDR 的 `lan.route` 授权与通告；对端伪造/未认证/未信任/未授权通告被忽略或拒绝。网关仅向已获准 `tun.join` 且 TUN 激活的对端通告；OpenWrt nft 仍只允许安装脚本配置的单一 LAN 网段，Web 修改共享网段不自动放开防火墙。
 
-### 16.9 后续产品化需求（Fork）与 Phase 1 状态
+### 16.9 后续产品化需求（Fork）与 Phase 1/2 状态
 
-| 编号 | 需求 | Phase 1 状态 |
+| 编号 | 需求 | 当前状态（Phase 1 + Phase 2） |
 | --- | --- | --- |
 | GW-1 | OpenWrt 打包：Makefile + opkg 包，按架构产出 amd64/arm64/armv7/x86，依赖 `kmod-tun`、`iproute2`、`ca-bundle` | 部分：提供 `deploy/openwrt/build-package.sh` tar.gz 部署包与架构检测/依赖检查；未提供 opkg Makefile 包 |
 | GW-2 | procd 初始化脚本与 UCI 配置（数据目录、激活服务地址、TUN、局域网子网、是否允许转发） | 部分：提供 procd `gullix-core`/`gullix-web` 脚本与 `/etc/gullix/gateway.conf` 配置、`install.sh`；未做 UCI 配置页面 |
-| GW-3 | 核心网关模式：为每个已信任对端配置可路由的局域网网段，自动添加/清理路由（`ip route`）与接口热插拔 | 未实现（Phase 2）；Phase 1 用静态路由与 `gx-*` 通配防火墙 |
-| GW-4 | 子网路由通告：把本机直连私有网段通过控制面告知已信任对端并经对端授权后生效，替代手工静态路由 | 未实现（Phase 2）；Phase 1 手工/辅助脚本路由 |
-| GW-5 | 可选出口节点模式：策略路由默认出口 + 对端转发/NAT 检测 | 未实现（Phase 3/后续）；Phase 1 仅可选 LAN 回程 MASQUERADE，不做 WAN 出口 |
-| GW-6 | 客户端/TUI 展示：本机 TUN IP、可发布网段、对端网段、转发状态与诊断 | 未实现；Phase 1 用 `ip -4 addr/route` 等命令查看 |
-| GW-7 | 安全默认值：跨 Key 好友默认拒绝 TUN/子网访问，需按对端、按网段显式授权 | TUN 默认值已实现（跨 Key 需 `tun.join`）；网关按网段显式配置（`--lan-cidr`、仅 LAN 回程 established）已实现 |
-| GW-8 | 自动化验证：两套 Linux 网络命名空间或虚拟机模拟 A/B/C，验证直连、路由转发、NAT、MSS 与断线清理 | Phase 1 已在 BHF-b 隔离 network namespace + 真实核心/TUN/nft 完成 A→B→C 转发、MSS、无 NAT、WAN 丢弃、Web 独立、TUN 重命名/重建/清理验证 |
+| GW-3 | 核心网关模式：为每个已信任对端配置可路由的局域网网段，自动添加/清理路由（`ip route`）与接口热插拔 | Phase 2 已实现：网关共享网段配置 + 自动通告 + 客户端自动安装/清理路由（经对端 TUN）；OpenWrt 防火墙仍按 Phase 1 配置 |
+| GW-4 | 子网路由通告：把本机直连私有网段通过控制面告知已信任对端并经对端授权后生效，替代手工静态路由 | Phase 2 已实现：`AdvertiseRoutes`/`RequestRoutes` + 同账号默认允许、跨账号 `lan.route` 逐网段授权 + 清理/冲突检测 |
+| GW-5 | 可选出口节点模式：策略路由默认出口 + 对端转发/NAT 检测 | 未实现（后续）；仅可选 LAN 回程 MASQUERADE，不做 WAN 出口/默认路由 |
+| GW-6 | 客户端/TUI 展示：本机 TUN IP、可发布网段、对端网段、转发状态与诊断 | 部分实现：Linux Web 设置/权限/状态、Windows Flutter 总开关/状态/逐网段权限；TUI 专用面板未做（用 Web 或命令行） |
+| GW-7 | 安全默认值：跨 Key 好友默认拒绝 TUN/子网访问，需按对端、按网段显式授权 | 已实现：跨 Key 需 `tun.join` + `lan.route` 逐 CIDR；同账号默认允许可逐 CIDR 拒绝；自动路由总开关默认开启；不安装默认路由 |
+| GW-8 | 自动化验证：两套 Linux 网络命名空间或虚拟机模拟 A/B/C，验证直连、路由转发、NAT、MSS 与断线清理 | Phase 1/2 均已在 BHF-b 隔离 netns + 真实核心/TUN/nft 验证（P4 转发/MSS/TUN 重建；P5 自动路由/授权/冲突/清理/重连）；真实 OpenWrt 硬件与真实 Windows↔OpenWrt 未实测 |
 
 ### 16.10 验收标准（新增）
 

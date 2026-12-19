@@ -137,7 +137,8 @@ func (g ForwardGrant) Matches(endpoint, protocol string) bool {
 }
 
 func permissionIsEmpty(p PeerPermission) bool {
-	return !p.DenyAccountTUN && !p.DenyAccountForward && !p.AllowTun && !p.AllowForward && len(p.ForwardGrants) == 0
+	return !p.DenyAccountTUN && !p.DenyAccountForward && !p.AllowTun && !p.AllowForward &&
+		len(p.ForwardGrants) == 0 && len(p.AllowLANRoutes) == 0 && len(p.DenyLANRoutes) == 0
 }
 
 func (p PeerPermission) clone() PeerPermission {
@@ -145,6 +146,16 @@ func (p PeerPermission) clone() PeerPermission {
 		p.ForwardGrants = append([]ForwardGrant(nil), p.ForwardGrants...)
 	} else {
 		p.ForwardGrants = nil
+	}
+	if len(p.AllowLANRoutes) > 0 {
+		p.AllowLANRoutes = append([]string(nil), p.AllowLANRoutes...)
+	} else {
+		p.AllowLANRoutes = nil
+	}
+	if len(p.DenyLANRoutes) > 0 {
+		p.DenyLANRoutes = append([]string(nil), p.DenyLANRoutes...)
+	} else {
+		p.DenyLANRoutes = nil
 	}
 	return p
 }

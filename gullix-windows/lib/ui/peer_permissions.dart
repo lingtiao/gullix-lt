@@ -29,8 +29,23 @@ extension _PeerPermissions on _GullixShellState {
     ),
   };
 
+  String _routeStateLabel(PeerAdvertisedRoute route) {
+    final detail = route.detail.isEmpty ? '' : ' · ${route.detail}';
+    return switch (route.state) {
+      'installed' => c.tr('已安装', 'Installed') + detail,
+      'denied' => c.tr('未授权', 'Not authorized') + detail,
+      'disabled' => c.tr('自动路由已关闭', 'Automatic routes off') + detail,
+      'conflict' => c.tr('路由冲突', 'Route conflict') + detail,
+      'error' => c.tr('安装失败', 'Install failed') + detail,
+      'tun_inactive' => c.tr('TUN 未开启', 'TUN off') + detail,
+      'peer_offline' => c.tr('对端离线', 'Peer offline') + detail,
+      _ => (route.state.isEmpty ? c.tr('未安装', 'Not installed') : route.state) + detail,
+    };
+  }
+
   Future<void> managePeerPermissions(String key, String name) async {
     var permissions = c.gateway.peerPermissions(key);
+    var routes = c.gateway.peerRoutes(key);
     var saving = false;
     String? saveError;
     String? ruleError;
@@ -71,6 +86,42 @@ extension _PeerPermissions on _GullixShellState {
                 saveError = failure;
                 if (failure == null) {
                   permissions = c.gateway.peerPermissions(key);
+                }
+              });
+            }
+
+            Future<void> saveRoute(
+              PeerAdvertisedRoute route,
+              bool allowed,
+            ) async {
+              if (saving) return;
+              update(() {
+                saving = true;
+                saveError = null;
+              });
+              final failure = await c.run(
+                () => c.gateway.setPeerPermission(
+                  key,
+                  (
+                    capability: 'lan.route',
+                    network: route.network,
+                    protocol: '',
+                    portStart: 0,
+                    portEnd: 0,
+                  ),
+                  remove: !allowed,
+                ),
+                success: allowed
+                    ? c.tr('已允许对端共享网段', 'Peer LAN route allowed')
+                    : c.tr('已拒绝对端共享网段', 'Peer LAN route denied'),
+              );
+              if (!context.mounted) return;
+              update(() {
+                saving = false;
+                saveError = failure;
+                if (failure == null) {
+                  permissions = c.gateway.peerPermissions(key);
+                  routes = c.gateway.peerRoutes(key);
                 }
               });
             }
@@ -212,6 +263,91 @@ extension _PeerPermissions on _GullixShellState {
                                   ? null
                                   : (value) =>
                                         save(tunPeerPermission, value, 'TUN'),
+                            ),
+                            const Divider(height: 24),
+                            Text(
+                              c.tr('对端共享局域网路由', 'Peer shared LAN routes'),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              isAccountPeer
+                                  ? c.tr(
+                                      '同账号设备默认允许对端共享的局域网网段；关闭某个网段后将拒绝该网段。仍需双方开启 TUN。',
+                                      'Same-account peers are allowed to access advertised LAN routes by default; turn one off to deny it. Both sides still need TUN enabled.',
+                                    )
+                                  : c.tr(
+                                      '跨账号/手动信任设备默认拒绝；请逐网段允许。仍需开启“允许 TUN 组网”。',
+                                      'Cross-account and manually trusted peers are denied by default; allow each subnet explicitly. TUN networking must also be allowed.',
+                                    ),
+                              style: const TextStyle(fontSize: 12, height: 1.5),
+                            ),
+                            const SizedBox(height: 6),
+                            FutureBuilder<List<PeerAdvertisedRoute>>(
+                              future: routes,
+                              builder: (context, routeSnapshot) {
+                                if (routeSnapshot.connectionState !=
+                                    ConnectionState.done) {
+                                  return const LinearProgressIndicator();
+                                }
+                                if (routeSnapshot.hasError) {
+                                  return Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          c.localizedError(
+                                            routeSnapshot.error!,
+                                          ),
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed: () => update(() {
+                                          routes = c.gateway.peerRoutes(key);
+                                        }),
+                                        child: Text(c.tr('重试', 'Retry')),
+                                      ),
+                                    ],
+                                  );
+                                }
+                                final advertised =
+                                    routeSnapshot.requireData;
+                                if (advertised.isEmpty) {
+                                  return Text(
+                                    c.tr(
+                                      '对端尚未通告共享局域网网段（需双方开启 TUN 且对端配置共享网段）',
+                                      'No shared LAN routes advertised yet (both sides need TUN and the peer must share a subnet)',
+                                    ),
+                                    style: const TextStyle(fontSize: 12),
+                                  );
+                                }
+                                return Column(
+                                  children: [
+                                    for (final route in advertised)
+                                      SwitchListTile(
+                                        contentPadding: EdgeInsets.zero,
+                                        dense: true,
+                                        title: Text(
+                                          route.network,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                        subtitle: Text(
+                                          _routeStateLabel(route),
+                                          style: const TextStyle(fontSize: 11),
+                                        ),
+                                        value: route.authorized,
+                                        onChanged: saving
+                                            ? null
+                                            : (value) =>
+                                                  saveRoute(route, value),
+                                      ),
+                                  ],
+                                );
+                              },
                             ),
                             SwitchListTile(
                               contentPadding: EdgeInsets.zero,
@@ -502,5 +638,114 @@ extension _PeerPermissions on _GullixShellState {
       rulePortStart.dispose();
       rulePortEnd.dispose();
     }
+  }
+
+  Widget routeSettingsSection() {
+    return FutureBuilder<CoreRouteStatus>(
+      future: c.gateway.routeStatus(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return Column(
+            children: [
+              const Divider(),
+              settingRow(
+                Icons.route_outlined,
+                c.tr('自动添加对端局域网路由', 'Automatic peer LAN routes'),
+                c.tr('正在读取路由状态…', 'Loading route status…'),
+                const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            ],
+          );
+        }
+        if (snapshot.hasError) {
+          return Column(
+            children: [
+              const Divider(),
+              settingRow(
+                Icons.route_outlined,
+                c.tr('自动添加对端局域网路由', 'Automatic peer LAN routes'),
+                c.localizedError(snapshot.error!),
+                TextButton(
+                  onPressed: () { c.refresh(); },
+                  child: Text(c.tr('重试', 'Retry')),
+                ),
+              ),
+            ],
+          );
+        }
+        final status = snapshot.requireData;
+        final failed = status.routes
+            .where((r) => r.state == 'conflict' || r.state == 'error')
+            .toList(growable: false);
+        final failedCount = failed.length;
+        final installedCount =
+            status.routes.where((r) => r.installed).length;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Divider(),
+            settingRow(
+              Icons.route_outlined,
+              c.tr('自动添加对端局域网路由', 'Automatic peer LAN routes'),
+              status.autoRoute
+                  ? c.tr(
+                      '已开启 · 已安装 $installedCount 条对端 LAN 路由；跨账号设备需在设备权限中逐网段授权。',
+                      'Enabled · $installedCount peer LAN routes installed; cross-account peers need per-subnet approval in device permissions.',
+                    )
+                  : c.tr(
+                      '已关闭 · 不自动安装对端路由；仍可使用手动路由（client-route.sh / route add）。',
+                      'Off · peer routes are not installed automatically; manual routes (client-route.sh / route add) remain available.',
+                    ),
+              Switch(
+                value: status.autoRoute,
+                onChanged: c.connected && !c.busy
+                    ? (value) => perform(
+                        () => c.gateway.setAutoRoute(value),
+                        success: value
+                            ? c.tr('已开启自动添加对端路由', 'Automatic peer routes enabled')
+                            : c.tr('已关闭自动添加对端路由', 'Automatic peer routes disabled'),
+                      )
+                    : null,
+              ),
+            ),
+            if (status.routes.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 44, bottom: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final route in status.routes)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                          '${shortKey(route.peerName.isEmpty ? route.publicKey : route.peerName)} · ${route.network} · ${_routeStateLabel((network: route.network, authorized: route.authorized, installed: route.installed, state: route.state, detail: route.detail))}',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            if (failed.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 44, bottom: 8),
+                child: Text(
+                  c.tr(
+                    '存在 $failedCount 条冲突或安装失败的对端路由；请检查本机已有网段/路由或设备权限。',
+                    '$failedCount peer route(s) conflicted or failed; check local subnets/routes or device permissions.',
+                  ),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
   }
 }

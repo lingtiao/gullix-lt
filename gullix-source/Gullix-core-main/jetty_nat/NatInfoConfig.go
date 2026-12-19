@@ -125,6 +125,9 @@ func (m *NatInfoManager) init() error {
 			case <-m.Ctx.Done():
 				m.CloseAllForwards()
 				m.CloseAllConnection()
+				if m.routes != nil {
+					m.routes.Shutdown()
+				}
 				return
 			case <-ticker.C:
 				rx, tx := monitorConn.GetAndReset()
@@ -179,6 +182,13 @@ func (m *NatInfoManager) FlushConfig() error {
 	m.Config = appCfg
 	m.mu.Unlock()
 	m.attachAccountAutoConnect(appCfg)
+	if m.routes != nil {
+		if settings, err := LoadRouteSettings(GatewaySettingsPath); err == nil {
+			m.routes.applySettings(settings)
+		} else {
+			logger.Sugar.Errorf("重新加载网关路由配置失败: %v", err)
+		}
+	}
 
 	ConfigReLoadCh.Publish(appCfg)
 	return nil

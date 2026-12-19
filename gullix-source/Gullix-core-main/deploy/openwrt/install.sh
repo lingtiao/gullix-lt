@@ -551,6 +551,31 @@ remove_gateway_files() {
 	fi
 }
 
+# Keep the core's gateway-settings.json in sync with --lan-cidr while
+# preserving a user's auto_route preference (default true).
+sync_gateway_settings() {
+	action=$1
+	cidr=${2:-}
+	cfgdir="$(tp "$DATA_DIR/config")"
+	target="$cfgdir/gateway-settings.json"
+	mkdir -p "$cfgdir"
+	chmod 700 "$cfgdir" 2>/dev/null || true
+	auto_route=true
+	if [ -f "$target" ] && grep -q '"auto_route"[[:space:]]*:[[:space:]]*false' "$target" 2>/dev/null; then
+		auto_route=false
+	fi
+	if [ "$action" = "set" ]; then
+		body="{\"shared_lans\":[\"$cidr\"],\"auto_route\":$auto_route}"
+	else
+		body="{\"shared_lans\":[],\"auto_route\":$auto_route}"
+	fi
+	tmp="$target.tmp.$$"
+	printf '%s\n' "$body" > "$tmp"
+	chmod 600 "$tmp"
+	mv -f "$tmp" "$target"
+	info "已同步核心网关共享网段配置: $DATA_DIR/config/gateway-settings.json"
+}
+
 # ---- uninstall flow ----
 if [ "$UNINSTALL" = "1" ]; then
 	if [ "$ROOT" = "/" ] && [ "$(id -u)" != "0" ]; then
@@ -576,6 +601,9 @@ if [ "$UNINSTALL" = "1" ]; then
 	remove_file "$(tp /etc/gullix/procd/gullix-core.init)"
 	remove_file "$(tp /etc/gullix/procd/gullix-web.init)"
 	remove_gateway_files
+	if [ -f "$(tp "$DATA_DIR/config/gateway-settings.json")" ]; then
+		sync_gateway_settings clear
+	fi
 	for bin in gullix-core gullix-init gullix-web gullix-tui; do
 		remove_file "$(tp "$PREFIX/$bin")"
 	done
@@ -730,6 +758,11 @@ WEB_ENABLED='$WEB_ENABLED'
 EOF
 chmod 644 "$conf_tmp"
 mv -f "$conf_tmp" "$CONF"
+if [ "$GATEWAY_ENABLED" = "1" ]; then
+	sync_gateway_settings set "$LAN_CIDR"
+elif [ "$EXPLICIT_NO_GATEWAY" = "1" ] && [ -f "$(tp "$DATA_DIR/config/gateway-settings.json")" ]; then
+	sync_gateway_settings clear
+fi
 
 # ---- init scripts ----
 if [ "$PLATFORM" = "openwrt" ]; then

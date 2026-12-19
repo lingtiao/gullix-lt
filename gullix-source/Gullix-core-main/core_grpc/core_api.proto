@@ -203,7 +203,41 @@ message PeerPermissionGrant {
   uint32 PortEnd = 5;
 }
 message GetPeerPermissionsRequest { string PublicKey = 1; }
-message GetPeerPermissionsResponse { repeated PeerPermissionGrant Grants = 1; }
+message PeerAdvertisedRoute {
+  string Network = 1;
+  bool Authorized = 2;
+  bool Installed = 3;
+  string State = 4;
+  string Detail = 5;
+}
+message GetPeerPermissionsResponse {
+  repeated PeerPermissionGrant Grants = 1;
+  repeated PeerAdvertisedRoute Routes = 2;
+  bool AccountPeer = 3;
+}
+message RouteSettings {
+  repeated string SharedLANs = 1;
+  bool AutoRoute = 2;
+}
+message RouteStatusEntry {
+  string PublicKey = 1;
+  string PeerName = 2;
+  string Network = 3;
+  string GatewayIP = 4;
+  string Interface = 5;
+  bool Authorized = 6;
+  bool Installed = 7;
+  string State = 8;
+  string Detail = 9;
+  string UpdatedAt = 10;
+}
+message RouteStatusResponse {
+  RouteSettings Settings = 1;
+  repeated RouteStatusEntry Routes = 2;
+  bool TunActive = 3;
+  string TunInterface = 4;
+  string TunLocalIP = 5;
+}
 message SetPeerPermissionRequest {
   string PublicKey = 1;
   string Capability = 2;
@@ -282,6 +316,9 @@ service CoreEngine {
   rpc TrustPeer (TrustPeerRequest) returns (BaseResponse);
   rpc GetPeerPermissions (GetPeerPermissionsRequest) returns (GetPeerPermissionsResponse);
   rpc SetPeerPermission (SetPeerPermissionRequest) returns (BaseResponse);
+  rpc GetRouteSettings (NullRequest) returns (RouteSettings);
+  rpc SetRouteSettings (RouteSettings) returns (BaseResponse);
+  rpc GetRouteStatus (NullRequest) returns (RouteStatusResponse);
   // 状态查询类
   rpc GetViewInfo (NullRequest) returns (GetViewInfoResponse);
   rpc GetAllConnections (GetAllConnectionsRequest) returns (GetAllConnectionsResponse);

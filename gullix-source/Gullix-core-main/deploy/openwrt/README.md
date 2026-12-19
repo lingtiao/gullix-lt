@@ -1,8 +1,8 @@
-# Gullix OpenWrt / Linux 局域网网关部署（Phase 1）
+# Gullix OpenWrt / Linux 局域网网关部署（Phase 1 + Phase 2 自动子网路由）
 
-本目录提供 **Phase 1** 的 OpenWrt 软路由 / 常驻 Linux 网关部署资料：让运行 Gullix 网关（B）的局域网（例如 `192.168.2.0/24`）通过 Gullix TUN 暴露给已建立连接且已获授权的远端节点（A），A 访问局域网内主机 C 时无需在 C 上安装 Gullix。
+本目录提供 OpenWrt 软路由 / 常驻 Linux 网关部署资料：让运行 Gullix 网关（B）的局域网（例如 `192.168.2.0/24`）通过 Gullix TUN 暴露给已建立连接且已获授权的远端节点（A），A 访问局域网内主机 C 时无需在 C 上安装 Gullix。
 
-> **Phase 1 边界**：客户端 A 到网关 B 局域网网段的路由由管理员在 A 上手工添加（Linux 提供 `client-route.sh` 辅助脚本，Windows 使用系统路由命令）。**不包含**自动子网路由通告、出口节点、DHCP/DNS、macOS 支持；这些留待 Phase 2 / 后续。网关默认不做 WAN 出站 NAT，不把整机变成出口节点。
+> **当前范围**：Phase 1 的 procd/fw4/MSS/手工 `client-route.sh` 仍完全保留；**Phase 2 已实现自动子网路由**——网关通过已认证节点通道通告共享 LAN 网段，客户端默认自动添加/清理经对端 TUN 的 OS 路由（同账号默认允许；跨账号/手动信任需在设备权限中逐网段授权 `lan.route`）；Linux Web 与 Windows Flutter 客户端提供授权/展示/总开关。仍**不包含**出口节点/全流量 WAN、DHCP/DNS、macOS 支持、自动 DNS 或默认路由。网关默认不做 WAN 出站 NAT，不把整机变成出口节点。
 
 ## 1. 拓扑与前提
 
@@ -211,6 +211,8 @@ Remove-NetRoute -DestinationPrefix "192.168.2.0/24" -Confirm:$false
 
 ### 6.2 Linux 客户端 A
 
+> **Phase 2 起默认自动路由**：当网关 B 配置了共享 LAN 网段且 A 已授权（同账号默认允许；跨账号需 `lan.route`），核心会自动添加/清理路由，通常无需运行本节的命令。自动路由总开关可在 Web/Windows 设置中关闭；手动方式继续保留，但自动路由开启时不要添加与已安装自动路由冲突/重复的静态路由（核心遇到本机已有路由会标记冲突并拒绝覆盖）。
+
 使用本目录的 `client-route.sh`（需 root 执行 add/del；自动选择唯一的 `gx-*` TUN 接口，也可显式 `--tun-if`）：
 
 ```sh
@@ -338,18 +340,64 @@ sh install.sh --uninstall --purge-data
 - Web 控制台仅绑定 `127.0.0.1:8787`，管理员口令文件模式 600 且安装脚本不回显；不要将 Web 直接暴露到公网。使用回环监听时可通过 SSH 隧道访问。
 - 不在文档、仓库或命令行历史中保存真实激活 Key、token、口令；`--masquerade` 会隐藏客户端源地址，请评估 LAN 侧访问控制影响。
 
-## 10. Phase 1 验证记录（BHF-b 隔离环境）
+## 10. Phase 1 / Phase 2 验证记录（BHF-b 隔离环境）
 
-本轮在 BHF-b（Ubuntu 22.04，root，内核支持 network namespace/veth/tun/nftables）上使用隔离 network namespace 验证，不触碰生产的 8788/9000/5502/5504 服务、生产 state、Nginx、灯塔或 BHF-b 主机网络。具体结果见交付报告与 `docs/END_TO_END_VERIFICATION.md` 的 P4 章节。简要：
+在 BHF-b（Ubuntu 22.04，root，内核支持 network namespace/veth/tun/nftables）上使用隔离 network namespace 验证，不触碰生产的 8788/9000/5502/5504 服务、生产 state、Nginx、灯塔或 BHF-b 主机网络。具体结果见 `docs/END_TO_END_VERIFICATION.md` 的 P4/P5 章节。Phase 1 简要：
 
 - 实际核心 TUN 在隔离命名空间中创建为 `gx-<12位hex>`（最终轮 A/B 例：`gx-bf19979e9bb1` / `gx-7462787aaeb1`），IP 分配角色按公钥顺序决定（实测出现 A=.1/B=.2 与 B=.1/A=.2 两种顺序），防火墙 `gx-*` 通配匹配正常。
 - 在 A/B/C 隔离拓扑中实测：A 经 B 的 Gullix TUN 转发 ping C（3/3，0% 丢包）；TCP 下载 512 KiB 成功；C 收到的 SYN MSS 为 1360，C 发出的 SYN-ACK MSS 为 1460，经 B 转发后 A 收到的 SYN-ACK 为 1360、B 出向 SYN-ACK 为 1360（双向 MSS clamping 生效）；C 看到的源 IP 为 A 的 TUN IP（无 NAT）；到 B 的 WAN 侧目标 198.51.100.1 的 ping 100% 丢包（`gx-*` 转发丢弃生效），且路由清理正常；停止/重启 Web A 不影响核心与转发；将 B 的 TUN 重命名为另一个 `gx-*` 名称后转发仍正常；TUN 关闭后双方 `gx-*` 接口、核心虚拟网段路由及 A 客户端路由均自动消失，nft 规则保留；TUN 重建后重新添加 A 路由即可恢复转发；**停止并重启 B 核心、重连后 TUN 重建、静态 nft 规则仍生效且 A 可重新访问 C**；核心停止后接口与核心路由清理；隔离测试期间 BHF-b 主机 `/etc/hosts` 未变，命名空间/进程/临时目录全部清理。
 - 生产服务未重启/未修改，测试资源全部清理。
 
-## 11. Phase 2 / 未实现项
+**Phase 2 实测（见 P5 章节）**：网关通过 Web API 设置共享网段后，已连接 TUN 的客户端 A 自动安装 `192.168.2.0/24 via <B_TUN_IP> dev gx-*`（无需手工路由）并 ping/TCP 访问 C；跨账号设备未授权时仅记录 denied 且 ping 失败；授权后立即安装、撤销后立即删除；自动路由总开关关闭/开启可清理/恢复；与已有系统路由冲突时报告 conflict 且不覆盖；共享网段含默认路由/TUN 网段时 Web 返回 400；网关移除配置、关闭 TUN、对端断开后 A 路由自动清理，恢复后自动重建；A 出现默认路由或访问 WAN 侧目标均被拒绝；核心停止后自动路由与 TUN 清理；安装脚本 staging 验证 `gateway-settings.json` 同步（`--lan-cidr` 更新、保留 auto_route、`--no-gateway`/`--uninstall` 清空共享网段）。
 
-- 自动子网路由通告（客户端自动学习网关 LAN 网段并添加/删除路由）、自动发现与冲突处理。
-- 出口节点/全流量模式（把整机流量经网关出 WAN）、NAT 产品化配置。
-- 客户端路由自动持久化与跨重启恢复、TUN 重建自动重配。
-- Windows GUI/客户端内置路由管理、macOS 支持。
-- 对真实 OpenWrt 固件版本、真实路由器与真实 Windows↔Linux 双机的硬件验收。
+## 11. Phase 2 自动子网路由（已实现）
+
+### 11.1 网关共享 LAN 网段与 config
+
+- 核心配置文件：`<data-dir>/config/gateway-settings.json`，字段 `shared_lans`（最多 8 个规范化 IPv4 CIDR）与 `auto_route`（客户端自动路由总开关，默认 `true`；旧/安装脚本文件缺少该字段时默认 true）。
+- `install.sh --gateway --lan-cidr X` 安装/更新时同步写入核心配置（保留已有 `auto_route` 偏好）；`--no-gateway`/`--uninstall` 清空共享网段（保留 `auto_route`，除非 `--purge-data` 删除数据目录）。
+- 校验：拒绝 `0.0.0.0/0`、`0.0.0.0/8`、回环 `127/8`、链路本地 `169.254/16`、组播 `224/4`、保留 `240/4`、Gullix TUN 网段 `10.240.0.0/16` 及其重叠网段、重复/互相重叠网段、超过 8 条；CIDR 规范化（主机位去除）。
+- 只能通过已认证、已信任、在线且双方 TUN 已建立的连接通告给已获授权 `tun.join` 的对端。OpenWrt 防火墙（Phase 1 nft）仍只放行安装脚本配置的单一 `LAN_CIDR` 与 `br-lan`；核心允许最多 8 条用于通用/Linux 多网段场景，OpenWrt 上新增网段必须同步运行 `install.sh --gateway --lan-cidr` 更新 nft。Web 设置在 `/etc/gullix/gateway.conf` 存在且仅一个共享网段时会尽力同步 `LAN_CIDR`，但不会直接修改/重载 nft；多个网段时给出警告。
+
+### 11.2 通告协议与旧版本兼容
+
+- 复用现有已认证节点控制流 gRPC，新增 JSON 控制消息类型 `AdvertiseRoutes` 与 `RequestRoutes`；载荷为 `{version, gateway_ip, shared_lans}`。不使用未认证数据面。
+- 仅当本地 TUN 开启且该对端 TUN 已激活时发送通告；TUN 建立后双方会发送自己的通告并请求对端通告（避免时序竞态）。关闭 TUN、清空共享网段、撤销权限或对端离线时发送空通告撤回/清理；对端断开时本端直接清理。
+- 旧版本对端不识别新消息类型会返回失败而不影响连接；新版本忽略该错误并继续正常运行（旧版本不会收到自动路由，仍可手工路由，Phase 1 兼容）。
+
+### 11.3 客户端自动路由策略与清理
+
+- **同激活 Key 设备**：默认允许对端共享的每个 LAN 网段（需 `tun.join` 未被拒绝；可在设备权限中逐网段关闭）。
+- **跨 Key / 手动信任设备**：默认拒绝；必须在设备权限中对该对端逐网段允许 `lan.route`（且必须允许 `tun.join`）。
+- **总开关**：`gateway-settings.json` 的 `auto_route` 默认开启；关闭后不自动安装路由并清理已安装的自动路由，手动路由（`client-route.sh`/Windows 路由命令）仍可使用。重新开启会按已通告网段重新安装。
+- **权限存储**：`config/peer-permissions.json` 扩展 `allow_lan_routes`（跨 Key 显式允许）与 `deny_lan_routes`（同账号逐网段拒绝）；旧权限文件无这两个字段仍兼容。gRPC `SetPeerPermission` 复用 `Capability="lan.route", Network=<CIDR>`（`Remove=true` 撤销/拒绝，`Remove=false` 允许）；`GetPeerPermissions` 返回 `routes`（网段、是否授权、是否已安装、状态、详情）、`accountPeer` 及 `lan.route` grants。
+- **安装/清理**：
+  - Linux：`ip -4 route add <CIDR> via <对端TUN虚拟IP> dev gx-*` / `del`；不依赖固定接口名，且使用实际对端 TUN IP（`.1`/`.2` 角色不固定）。
+  - Windows：`netsh interface ipv4 add/delete route <CIDR> <TUN接口名> 0.0.0.0 metric=5 store=active`（非持久 active store，接口/核心清理时移除；命令生成由 Go 单测覆盖）。本轮环境非管理员，未执行真实 Windows TUN/路由冒烟，保留人工验证步骤。
+  - 核心记录每条路由归属（peer pubkey + CIDR + interface/gateway），只删除自己安装的路由；不删除任何外部路由。
+- **清理条件**：对端离线/断开、TUN 关闭、权限撤销、解除信任/准入、核心停止、网关撤回通告（配置移除/清空）、网段无效、自动路由总开关关闭，均会移除对应路由。重新连接/恢复权限/重新通告/TUN 重建后自动重新评估安装。
+- **冲突与安全**：当广告 CIDR 与本机接口网段、系统现有路由（排除默认路由和自身已管理路由）、其他对端已安装路由重叠，或网段本身是保留/默认/TUN 网段时，拒绝安装并在状态/UI 报告 conflict/error，不覆盖现有路由；重复通告与重连幂等。不安装默认路由、不做 DNS/DHCP、不引入 WAN 出口。
+
+### 11.4 Linux Web 与 Windows Flutter 入口
+
+- **Linux `gullix-web`**：
+  - 设置页新增“局域网网关与自动路由”面板：自动路由总开关、网关共享 LAN CIDR 列表（添加/移除/保存）、对端共享路由状态表（对端、网段、状态/冲突详情、网关虚拟 IP、接口）与“刷新并重新通告”按钮。相关 API：`GET /api/routes`、`POST /api/routes/settings`。
+  - 设备权限弹窗新增“对端共享局域网路由”列表：显示当前通告 CIDR/状态/授权开关；同账号默认开、跨账号默认关，可逐网段切换（内部调用现有权限接口，`capability=lan.route`）。
+- **Windows Flutter 客户端**：
+  - 设置页新增“自动添加对端局域网路由”总开关与已安装/冲突/失败状态/错误提示；
+  - 设备权限弹窗新增“对端共享局域网路由”逐网段允许开关（同账号默认开、跨账号默认关）与状态文案（中英文齐全）。
+- 旧版核心未实现新 gRPC 方法时，新客户端会返回明确错误，不崩溃；核心与客户端需配套更新。
+
+### 11.5 Phase 2 验证与限制
+
+- Go 单测覆盖：网段规范化/拒绝非法与保留网段/上限/重叠；同账号默认允许与逐网段拒绝；跨账号默认拒绝、授予、撤销、`tun.join` 必需；通告解析过滤无效网段；安装/幂等/更新/清理；自动路由总开关；冲突（接口/系统路由/其他对端）；对端离线/TUN 关闭/核心停止清理且不误删外部路由；Linux/Windows 路由命令生成与 `route print`/`ip route` 解析；Web API 校验与 `gateway.conf` 同步。
+- BHF-b 真实隔离 netns 验证（P5）：见 `docs/END_TO_END_VERIFICATION.md` 第 10 节（自动路由成功、跨账号未授权拒绝、授权/撤销、冲突、非法 CIDR、配置移除/恢复、TUN 关闭/恢复、断开/重连清理与恢复、无默认路由/WAN 不可达）。
+- **未实测边界**：真实 OpenWrt 硬件（真实固件 procd/fw4）、真实 Windows 非管理员环境无法执行 Wintun/路由冒烟（实际 Windows 路由与 TUN 联动待管理员手工验证）、真实 Windows↔OpenWrt 双机全流程、macOS。
+
+## 12. 后续未实现项
+
+- 出口节点/全流量模式（把整机流量经网关出 WAN）、NAT 产品化配置；DNS/DHCP 转发。
+- OpenWrt opkg/Makefile 打包与 UCI 页面（当前提供 tar.gz + procd/配置文件）。
+- 真实 OpenWrt 硬件、真实 Windows↔OpenWrt 双机手工验收。
+- 自动子网发现（无需网关显式配置的网段发现）与更细粒度主机的客户端侧访问策略。
+- macOS 支持。

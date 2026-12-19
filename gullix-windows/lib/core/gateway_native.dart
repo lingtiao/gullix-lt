@@ -1199,6 +1199,64 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
   }
 
   @override
+  Future<List<PeerAdvertisedRoute>> peerRoutes(String key) async {
+    final response = await api.getPeerPermissions(
+      rpc.GetPeerPermissionsRequest(publicKey: key.toLowerCase()),
+    );
+    return [
+      for (final route in response.routes)
+        (
+          network: route.network,
+          authorized: route.authorized,
+          installed: route.installed,
+          state: route.state,
+          detail: route.detail,
+        ),
+    ];
+  }
+
+  @override
+  Future<CoreRouteStatus> routeStatus() async {
+    final response = await api.getRouteStatus(rpc.NullRequest());
+    final settings = response.settings;
+    return CoreRouteStatus(
+      sharedLANs: [for (final lan in settings.sharedLANs) lan],
+      autoRoute: settings.autoRoute,
+      tunActive: response.tunActive,
+      tunInterface: response.tunInterface,
+      tunLocalIP: response.tunLocalIP,
+      routes: [
+        for (final entry in response.routes)
+          CoreRouteStatusEntry(
+            publicKey: entry.publicKey,
+            peerName: entry.peerName,
+            network: entry.network,
+            gatewayIP: entry.gatewayIP,
+            interface: entry.interface,
+            authorized: entry.authorized,
+            installed: entry.installed,
+            state: entry.state,
+            detail: entry.detail,
+            updatedAt: entry.updatedAt,
+          ),
+      ],
+    );
+  }
+
+  @override
+  Future<void> setAutoRoute(bool enabled) async {
+    final current = await api.getRouteSettings(rpc.NullRequest());
+    _check(
+      await api.setRouteSettings(
+        rpc.RouteSettings(
+          sharedLANs: current.sharedLANs,
+          autoRoute: enabled,
+        ),
+      ),
+    );
+  }
+
+  @override
   Future<void> respondToConnection(
     String id, {
     required bool allow,

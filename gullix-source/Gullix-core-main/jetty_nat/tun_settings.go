@@ -35,6 +35,9 @@ func (m *NatInfoManager) ApplyTunEnabled(on bool) {
 			peer.StopTun()
 		}
 		m.tunMu.Unlock()
+		if m.routes != nil {
+			m.routes.Shutdown()
+		}
 	} else {
 		for _, peer := range m.GetAllConnections() {
 			go peer.tryAutoTun()
@@ -67,6 +70,9 @@ func (info *Info) StopTun() {
 	info.mu.Unlock()
 	if t != nil {
 		t.Close()
+		if m := GetManager(); m != nil && m.routes != nil {
+			m.routes.OnPeerTunClosed(info)
+		}
 	}
 }
 func (info *Info) tunHostName() string {

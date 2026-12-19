@@ -27,6 +27,8 @@ type PeerPermission struct {
 	AllowTun           bool           `json:"allow_tun,omitempty"`
 	AllowForward       bool           `json:"allow_forward,omitempty"`
 	ForwardGrants      []ForwardGrant `json:"forward_grants,omitempty"`
+	AllowLANRoutes     []string       `json:"allow_lan_routes,omitempty"`
+	DenyLANRoutes      []string       `json:"deny_lan_routes,omitempty"`
 }
 
 func LoadPeerPermissions(path string) (map[string]PeerPermission, error) {
@@ -51,6 +53,16 @@ func LoadPeerPermissions(path string) (map[string]PeerPermission, error) {
 			return nil, fmt.Errorf("对端权限配置包含无效转发规则: %w", err)
 		}
 		permission.ForwardGrants = grants
+		allowLAN, err := normalizeLANRouteGrants(permission.AllowLANRoutes, "对端权限配置")
+		if err != nil {
+			return nil, err
+		}
+		denyLAN, err := normalizeLANRouteGrants(permission.DenyLANRoutes, "对端权限配置")
+		if err != nil {
+			return nil, err
+		}
+		permission.AllowLANRoutes = allowLAN
+		permission.DenyLANRoutes = denyLAN
 		permissions[key] = permission
 	}
 	return permissions, nil
@@ -326,5 +338,8 @@ func (a *AppConfig) EnforcePeerPermissions(key string) {
 				forward.Stop()
 			}
 		}
+	}
+	if m.routes != nil {
+		m.routes.ReconcilePeer(key)
 	}
 }

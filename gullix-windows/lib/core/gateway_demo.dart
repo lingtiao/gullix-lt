@@ -20,6 +20,7 @@ class DemoGateway implements CoreGateway {
   bool _running = true;
   String _name = '我的Windows电脑#panda';
   bool _tunEnabled = false;
+  bool _autoRoute = true;
   final _devices = <Device>[
     Device(
       name: '家里的 NAS',
@@ -246,6 +247,15 @@ class DemoGateway implements CoreGateway {
       }
       return;
     }
+    if (permission.capability == 'lan.route') {
+      if (permission.network.isEmpty ||
+          permission.protocol.isNotEmpty ||
+          permission.portStart != 0 ||
+          permission.portEnd != 0) {
+        throw ArgumentError('局域网路由权限需要且仅需要 Network CIDR');
+      }
+      return;
+    }
     if (permission.capability != 'forward.access') {
       throw ArgumentError('不支持的能力');
     }
@@ -279,6 +289,21 @@ class DemoGateway implements CoreGateway {
       rules.add(normalized);
     }
     _forwardRules[key] = rules;
+  }
+
+  @override
+  Future<List<PeerAdvertisedRoute>> peerRoutes(String key) async => const [];
+
+  @override
+  Future<CoreRouteStatus> routeStatus() async => CoreRouteStatus(
+    autoRoute: _autoRoute,
+    tunActive: false,
+    routes: const [],
+  );
+
+  @override
+  Future<void> setAutoRoute(bool enabled) async {
+    _autoRoute = enabled;
   }
 
   @override

@@ -327,12 +327,16 @@ func (j *jettyControlServer) StartTunMode(ctx context.Context,
 	NatInfoMgr.AddIPPool(pool)
 	NatInfoMgr.AddOccupiedIP(ctx3, pool.subnet)
 	info.SetTun(Tun{
-		tunAddr: ipAddr,
-		dev:     &dev,
-		stream:  stream,
-		ctx:     ctx2,
-		cancel:  cancel2,
+		tunAddr:   ipAddr,
+		localAddr: gateway.String(),
+		dev:       &dev,
+		stream:    stream,
+		ctx:       ctx2,
+		cancel:    cancel2,
 	})
+	if m := GetManager(); m != nil && m.routes != nil {
+		go m.routes.OnPeerTunActivated(info)
+	}
 
 	return &jetty_grpc.StartTunModeRespown{
 		CIDR:      cidr,

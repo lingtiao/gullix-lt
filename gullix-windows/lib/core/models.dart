@@ -66,6 +66,48 @@ const forwardPeerPermission = (
   portEnd: 0,
 );
 
+typedef PeerAdvertisedRoute = ({
+  String network,
+  bool authorized,
+  bool installed,
+  String state,
+  String detail,
+});
+
+class CoreRouteStatusEntry {
+  const CoreRouteStatusEntry({
+    required this.publicKey,
+    required this.peerName,
+    required this.network,
+    required this.gatewayIP,
+    required this.interface,
+    required this.authorized,
+    required this.installed,
+    required this.state,
+    required this.detail,
+    required this.updatedAt,
+  });
+  final String publicKey, peerName, network, gatewayIP, interface;
+  final bool authorized, installed;
+  final String state, detail, updatedAt;
+}
+
+class CoreRouteStatus {
+  const CoreRouteStatus({
+    this.sharedLANs = const [],
+    this.autoRoute = true,
+    this.routes = const [],
+    this.tunActive = false,
+    this.tunInterface = '',
+    this.tunLocalIP = '',
+  });
+  final List<String> sharedLANs;
+  final bool autoRoute;
+  final List<CoreRouteStatusEntry> routes;
+  final bool tunActive;
+  final String tunInterface, tunLocalIP;
+}
+
 class ActiveService {
   const ActiveService(
     this.name,
@@ -405,6 +447,9 @@ abstract class CoreGateway {
     PeerPermission permission, {
     bool remove = false,
   });
+  Future<List<PeerAdvertisedRoute>> peerRoutes(String key);
+  Future<CoreRouteStatus> routeStatus();
+  Future<void> setAutoRoute(bool enabled);
   Future<void> respondToConnection(
     String id, {
     required bool allow,

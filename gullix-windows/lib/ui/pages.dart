@@ -1939,6 +1939,7 @@ extension _Pages on _GullixShellState {
                 ],
               ),
             ),
+            routeSettingsSection(),
             const Divider(),
             settingRow(
               Icons.verified_user_outlined,

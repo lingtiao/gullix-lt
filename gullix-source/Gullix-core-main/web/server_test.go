@@ -22,29 +22,36 @@ const (
 )
 
 type fakeCore struct {
-	mu             sync.Mutex
-	pingErr        error
-	config         CoreConfig
-	version        CoreVersion
-	view           CoreViewInfo
-	connections    []CoreInfo
-	onForwards     []CoreForward
-	myForwards     []CoreForwardServer
-	blocked        []string
-	blacklist      map[string]string
-	grants         []CorePermissionGrant
-	grantsErr      error
-	connectionsErr error
-	configErr      error
-	versionErr     error
-	viewErr        error
-	onForwardsErr  error
-	myForwardsErr  error
-	blockedErr     error
-	blacklistErr   error
-	calls          []string
-	lastPermission CorePermissionRequest
-	lastConnect    []string
+	mu                sync.Mutex
+	pingErr           error
+	config            CoreConfig
+	version           CoreVersion
+	view              CoreViewInfo
+	connections       []CoreInfo
+	onForwards        []CoreForward
+	myForwards        []CoreForwardServer
+	blocked           []string
+	blacklist         map[string]string
+	grants            []CorePermissionGrant
+	routes            []CoreAdvertisedRoute
+	accountPeer       bool
+	grantsErr         error
+	routeSettings     CoreRouteSettings
+	routeStatus       CoreRouteStatus
+	routeSettingsErr  error
+	routeStatusErr    error
+	lastRouteSettings CoreRouteSettings
+	connectionsErr    error
+	configErr         error
+	versionErr        error
+	viewErr           error
+	onForwardsErr     error
+	myForwardsErr     error
+	blockedErr        error
+	blacklistErr      error
+	calls             []string
+	lastPermission    CorePermissionRequest
+	lastConnect       []string
 }
 
 func (f *fakeCore) record(name string) {
@@ -119,12 +126,41 @@ func (f *fakeCore) GetPeerPermissions(context.Context, string) ([]CorePermission
 	f.record("GetPeerPermissions")
 	return f.grants, f.grantsErr
 }
+func (f *fakeCore) GetPeerPermissionDetails(context.Context, string) (CorePeerPermissionDetails, error) {
+	f.record("GetPeerPermissionDetails")
+	return CorePeerPermissionDetails{Grants: f.grants, Routes: f.routes, AccountPeer: f.accountPeer}, f.grantsErr
+}
 func (f *fakeCore) SetPeerPermission(_ context.Context, request CorePermissionRequest) error {
 	f.record("SetPeerPermission")
 	f.mu.Lock()
 	f.lastPermission = request
 	f.mu.Unlock()
 	return nil
+}
+func (f *fakeCore) GetRouteSettings(context.Context) (CoreRouteSettings, error) {
+	f.record("GetRouteSettings")
+	return f.routeSettings, f.routeSettingsErr
+}
+func (f *fakeCore) SetRouteSettings(_ context.Context, settings CoreRouteSettings) error {
+	f.record("SetRouteSettings")
+	f.mu.Lock()
+	f.lastRouteSettings = settings
+	f.mu.Unlock()
+	if f.routeSettingsErr == nil {
+		f.routeSettings = settings
+	}
+	return f.routeSettingsErr
+}
+func (f *fakeCore) GetRouteStatus(context.Context) (CoreRouteStatus, error) {
+	f.record("GetRouteStatus")
+	if f.routeStatusErr != nil {
+		return CoreRouteStatus{}, f.routeStatusErr
+	}
+	status := f.routeStatus
+	if status.Settings.SharedLANs == nil && len(f.routeSettings.SharedLANs) > 0 {
+		status.Settings = f.routeSettings
+	}
+	return status, nil
 }
 func (f *fakeCore) SetNewForward(context.Context, string, string, []string, string) error {
 	f.record("SetNewForward")
@@ -255,14 +291,15 @@ func defaultFakeCore() *fakeCore {
 			Name: "TestNode", PublicKey: strings.Repeat("c", 64), ListenPort: "5502", TunOn: false,
 			WhiteListMode: true, Whitelist: map[string]string{strings.Repeat("d", 64): "friend note", strings.Repeat("e", 64): "@lighthouse: 我的灯塔"},
 		},
-		version:     CoreVersion{Version: "0.7.5", Commit: "abcdef0123456789", Platform: "linux/amd64", Go: "go1.27.0"},
-		view:        CoreViewInfo{ConnectionNum: 1, OnForwardNum: 1, Network: "192.168.1.2:5502", NetworkDiagnostic: CoreNetworkDiagnostic{State: "ok", Reachable: true, MappedAddr: "203.0.113.10:5502", Mapping: "endpoint-independent", Filtering: "address-dependent", Server: "stun.example", CheckedAt: "2026-01-01T00:00:00Z"}},
-		connections: []CoreInfo{{Name: "PeerA", Status: "Online", PublicKey: strings.Repeat("d", 64), Addr: "192.168.1.3:5502", ForwardNum: 1}},
-		onForwards:  []CoreForward{{Name: "tcp:127.0.0.1:8080", Master: true, TargetName: "PeerA", LAddr: "127.0.0.1:8080", RAddr: "127.0.0.1:18080", Proto: "tcp"}},
-		myForwards:  []CoreForwardServer{{Name: "svc1", LAddr: "127.0.0.1:3000", Proto: "tcp", Notice: "demo"}},
-		blocked:     []string{"10.0.0.0/8"},
-		blacklist:   map[string]string{},
-		grants:      []CorePermissionGrant{{Capability: "tun.join"}},
+		version:       CoreVersion{Version: "0.7.5", Commit: "abcdef0123456789", Platform: "linux/amd64", Go: "go1.27.0"},
+		view:          CoreViewInfo{ConnectionNum: 1, OnForwardNum: 1, Network: "192.168.1.2:5502", NetworkDiagnostic: CoreNetworkDiagnostic{State: "ok", Reachable: true, MappedAddr: "203.0.113.10:5502", Mapping: "endpoint-independent", Filtering: "address-dependent", Server: "stun.example", CheckedAt: "2026-01-01T00:00:00Z"}},
+		connections:   []CoreInfo{{Name: "PeerA", Status: "Online", PublicKey: strings.Repeat("d", 64), Addr: "192.168.1.3:5502", ForwardNum: 1}},
+		onForwards:    []CoreForward{{Name: "tcp:127.0.0.1:8080", Master: true, TargetName: "PeerA", LAddr: "127.0.0.1:8080", RAddr: "127.0.0.1:18080", Proto: "tcp"}},
+		myForwards:    []CoreForwardServer{{Name: "svc1", LAddr: "127.0.0.1:3000", Proto: "tcp", Notice: "demo"}},
+		blocked:       []string{"10.0.0.0/8"},
+		blacklist:     map[string]string{},
+		routeSettings: CoreRouteSettings{AutoRoute: true},
+		grants:        []CorePermissionGrant{{Capability: "tun.join"}},
 	}
 }
 
@@ -530,6 +567,9 @@ func TestCoreUnavailableAndLifecycleErrors(t *testing.T) {
 func TestAPIRoutesPermissionsSettingsAndRedaction(t *testing.T) {
 	core := defaultFakeCore()
 	core.grants = []CorePermissionGrant{{Capability: "tun.join"}, {Capability: "forward.access", Network: "10.0.0.0/8", Protocol: "tcp", PortStart: 80, PortEnd: 80}}
+	core.routes = []CoreAdvertisedRoute{{Network: "192.168.2.0/24", Authorized: true, Installed: true, State: "installed", Detail: "路由已安装"}}
+	core.routeSettings = CoreRouteSettings{SharedLANs: []string{"192.168.2.0/24"}, AutoRoute: true}
+	core.routeStatus = CoreRouteStatus{Settings: core.routeSettings, TunActive: true, TunInterface: "gx-0123456789ab", TunLocalIP: "10.240.0.2", Routes: []CoreRouteStatusEntry{{PublicKey: strings.Repeat("b", 64), PeerName: "GatewayB", Network: "192.168.2.0/24", GatewayIP: "10.240.0.1", Interface: "gx-0123456789ab", Authorized: true, Installed: true, State: "installed", Detail: "路由已安装", UpdatedAt: "2026-12-19T00:00:00Z"}}}
 	lifecycle := &fakeLifecycle{status: LifecycleStatus{Reachable: true}}
 	account := &fakeAccount{
 		activated: true,
@@ -576,6 +616,33 @@ func TestAPIRoutesPermissionsSettingsAndRedaction(t *testing.T) {
 	}
 	if core.lastPermission.Capability != "forward.access" || core.lastPermission.PortStart != 8080 || core.lastPermission.Remove {
 		t.Fatalf("permission request not forwarded correctly: %+v", core.lastPermission)
+	}
+	if !strings.Contains(permGet.Body.String(), "192.168.2.0/24") || !strings.Contains(permGet.Body.String(), "accountPeer") {
+		t.Fatalf("permissions get missing advertised routes: %s", permGet.Body.String())
+	}
+	if rec := requestJSON(handler, http.MethodPost, "/api/devices/permissions", map[string]any{"publicKey": key, "capability": "lan.route", "network": "192.168.2.0/24", "remove": false}, cookie, csrf); rec.Code != http.StatusOK {
+		t.Fatalf("set lan route permission = %d %s", rec.Code, rec.Body.String())
+	}
+	if core.lastPermission.Capability != "lan.route" || core.lastPermission.Network != "192.168.2.0/24" || core.lastPermission.Remove {
+		t.Fatalf("lan route permission not forwarded correctly: %+v", core.lastPermission)
+	}
+	if rec := requestJSON(handler, http.MethodPost, "/api/devices/permissions", map[string]any{"publicKey": key, "capability": "lan.route", "network": ""}, cookie, csrf); rec.Code != http.StatusBadRequest {
+		t.Fatalf("lan route permission without network should be 400: %d", rec.Code)
+	}
+	// Gateway shared-LAN and automatic route settings/status API.
+	routesGet := requestJSON(handler, http.MethodGet, "/api/routes", nil, cookie, "")
+	if routesGet.Code != http.StatusOK || !strings.Contains(routesGet.Body.String(), "sharedLans") || !strings.Contains(routesGet.Body.String(), "GatewayB") {
+		t.Fatalf("routes get: %d %s", routesGet.Code, routesGet.Body.String())
+	}
+	routesSet := requestJSON(handler, http.MethodPost, "/api/routes/settings", map[string]any{"sharedLans": []string{"192.168.2.0/24"}, "autoRoute": true}, cookie, csrf)
+	if routesSet.Code != http.StatusOK {
+		t.Fatalf("routes settings: %d %s", routesSet.Code, routesSet.Body.String())
+	}
+	if len(core.lastRouteSettings.SharedLANs) != 1 || core.lastRouteSettings.SharedLANs[0] != "192.168.2.0/24" || !core.lastRouteSettings.AutoRoute {
+		t.Fatalf("route settings not forwarded: %+v", core.lastRouteSettings)
+	}
+	if rec := requestJSON(handler, http.MethodPost, "/api/routes/settings", map[string]any{"sharedLans": []string{"192.168.2.0/24"}}, cookie, csrf); rec.Code != http.StatusBadRequest {
+		t.Fatalf("routes settings without autoRoute should be 400: %d", rec.Code)
 	}
 
 	// Services and settings routes.

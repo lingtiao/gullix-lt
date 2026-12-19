@@ -312,6 +312,8 @@ func (s *Server) handleAPIGet(w http.ResponseWriter, r *http.Request) bool {
 		s.handleServices(w, r)
 	case "/api/settings":
 		s.handleSettings(w, r)
+	case "/api/routes":
+		s.handleGetRoutes(w, r)
 	case "/api/settings/core-autostart":
 		s.handleGetCoreAutostart(w, r)
 	case "/api/logs":
@@ -481,12 +483,12 @@ func (s *Server) handleGetPermissions(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	grants, err := s.core.GetPeerPermissions(r.Context(), key)
+	details, err := s.core.GetPeerPermissionDetails(r.Context(), key)
 	if err != nil {
 		writeCoreError(w, err)
 		return
 	}
-	apiOK(w, map[string]any{"publicKey": key, "grants": grants})
+	apiOK(w, map[string]any{"publicKey": key, "grants": details.Grants, "routes": details.Routes, "accountPeer": details.AccountPeer})
 }
 
 func (s *Server) handleAccountStatus(w http.ResponseWriter, r *http.Request) {
@@ -782,6 +784,8 @@ func (s *Server) handleAPIPost(w http.ResponseWriter, r *http.Request) bool {
 		s.handleSetCoreAutostart(w, r)
 	case "/api/settings/tun":
 		s.handleSettingTun(w, r)
+	case "/api/routes/settings":
+		s.handleSetRouteSettings(w, r)
 	case "/api/settings/auto-connect":
 		s.handleSettingAutoConnect(w, r)
 	case "/api/settings/account-url":
@@ -1011,6 +1015,11 @@ func (s *Server) handleSetPermission(w http.ResponseWriter, r *http.Request) {
 			apiError(w, http.StatusBadRequest, "起始端口不能大于结束端口")
 			return
 		}
+	case "lan.route":
+		if network == "" || protocol != "" || body.PortStart != 0 || body.PortEnd != 0 {
+			apiError(w, http.StatusBadRequest, "局域网路由权限需要且仅需要有效的 Network CIDR")
+			return
+		}
 	default:
 		apiError(w, http.StatusBadRequest, "不支持的权限能力")
 		return
@@ -1025,8 +1034,10 @@ func (s *Server) handleSetPermission(w http.ResponseWriter, r *http.Request) {
 	}
 	s.record(r, "permission.set", key, "success", capability)
 	response := map[string]any{"message": "设备权限已更新"}
-	if grants, err := s.core.GetPeerPermissions(r.Context(), key); err == nil {
-		response["grants"] = grants
+	if details, err := s.core.GetPeerPermissionDetails(r.Context(), key); err == nil {
+		response["grants"] = details.Grants
+		response["routes"] = details.Routes
+		response["accountPeer"] = details.AccountPeer
 	}
 	apiOK(w, response)
 }

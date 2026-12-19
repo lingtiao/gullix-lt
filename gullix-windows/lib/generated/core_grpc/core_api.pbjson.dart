@@ -696,6 +696,24 @@ final $typed_data.Uint8List getPeerPermissionsRequestDescriptor =
         'ChlHZXRQZWVyUGVybWlzc2lvbnNSZXF1ZXN0EhwKCVB1YmxpY0tleRgBIAEoCVIJUHVibGljS2'
         'V5');
 
+@$core.Deprecated('Use peerAdvertisedRouteDescriptor instead')
+const PeerAdvertisedRoute$json = {
+  '1': 'PeerAdvertisedRoute',
+  '2': [
+    {'1': 'Network', '3': 1, '4': 1, '5': 9, '10': 'Network'},
+    {'1': 'Authorized', '3': 2, '4': 1, '5': 8, '10': 'Authorized'},
+    {'1': 'Installed', '3': 3, '4': 1, '5': 8, '10': 'Installed'},
+    {'1': 'State', '3': 4, '4': 1, '5': 9, '10': 'State'},
+    {'1': 'Detail', '3': 5, '4': 1, '5': 9, '10': 'Detail'},
+  ],
+};
+
+/// Descriptor for `PeerAdvertisedRoute`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List peerAdvertisedRouteDescriptor = $convert.base64Decode(
+    'ChNQZWVyQWR2ZXJ0aXNlZFJvdXRlEhgKB05ldHdvcmsYASABKAlSB05ldHdvcmsSHgoKQXV0aG'
+    '9yaXplZBgCIAEoCFIKQXV0aG9yaXplZBIcCglJbnN0YWxsZWQYAyABKAhSCUluc3RhbGxlZBIU'
+    'CgVTdGF0ZRgEIAEoCVIFU3RhdGUSFgoGRGV0YWlsGAUgASgJUgZEZXRhaWw=');
+
 @$core.Deprecated('Use getPeerPermissionsResponseDescriptor instead')
 const GetPeerPermissionsResponse$json = {
   '1': 'GetPeerPermissionsResponse',
@@ -708,14 +726,98 @@ const GetPeerPermissionsResponse$json = {
       '6': '.JettyNat.PeerPermissionGrant',
       '10': 'Grants'
     },
+    {
+      '1': 'Routes',
+      '3': 2,
+      '4': 3,
+      '5': 11,
+      '6': '.JettyNat.PeerAdvertisedRoute',
+      '10': 'Routes'
+    },
+    {'1': 'AccountPeer', '3': 3, '4': 1, '5': 8, '10': 'AccountPeer'},
   ],
 };
 
 /// Descriptor for `GetPeerPermissionsResponse`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List getPeerPermissionsResponseDescriptor =
-    $convert.base64Decode(
-        'ChpHZXRQZWVyUGVybWlzc2lvbnNSZXNwb25zZRI1CgZHcmFudHMYASADKAsyHS5KZXR0eU5hdC'
-        '5QZWVyUGVybWlzc2lvbkdyYW50UgZHcmFudHM=');
+final $typed_data.Uint8List getPeerPermissionsResponseDescriptor = $convert.base64Decode(
+    'ChpHZXRQZWVyUGVybWlzc2lvbnNSZXNwb25zZRI1CgZHcmFudHMYASADKAsyHS5KZXR0eU5hdC'
+    '5QZWVyUGVybWlzc2lvbkdyYW50UgZHcmFudHMSNQoGUm91dGVzGAIgAygLMh0uSmV0dHlOYXQu'
+    'UGVlckFkdmVydGlzZWRSb3V0ZVIGUm91dGVzEiAKC0FjY291bnRQZWVyGAMgASgIUgtBY2NvdW'
+    '50UGVlcg==');
+
+@$core.Deprecated('Use routeSettingsDescriptor instead')
+const RouteSettings$json = {
+  '1': 'RouteSettings',
+  '2': [
+    {'1': 'SharedLANs', '3': 1, '4': 3, '5': 9, '10': 'SharedLANs'},
+    {'1': 'AutoRoute', '3': 2, '4': 1, '5': 8, '10': 'AutoRoute'},
+  ],
+};
+
+/// Descriptor for `RouteSettings`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List routeSettingsDescriptor = $convert.base64Decode(
+    'Cg1Sb3V0ZVNldHRpbmdzEh4KClNoYXJlZExBTnMYASADKAlSClNoYXJlZExBTnMSHAoJQXV0b1'
+    'JvdXRlGAIgASgIUglBdXRvUm91dGU=');
+
+@$core.Deprecated('Use routeStatusEntryDescriptor instead')
+const RouteStatusEntry$json = {
+  '1': 'RouteStatusEntry',
+  '2': [
+    {'1': 'PublicKey', '3': 1, '4': 1, '5': 9, '10': 'PublicKey'},
+    {'1': 'PeerName', '3': 2, '4': 1, '5': 9, '10': 'PeerName'},
+    {'1': 'Network', '3': 3, '4': 1, '5': 9, '10': 'Network'},
+    {'1': 'GatewayIP', '3': 4, '4': 1, '5': 9, '10': 'GatewayIP'},
+    {'1': 'Interface', '3': 5, '4': 1, '5': 9, '10': 'Interface'},
+    {'1': 'Authorized', '3': 6, '4': 1, '5': 8, '10': 'Authorized'},
+    {'1': 'Installed', '3': 7, '4': 1, '5': 8, '10': 'Installed'},
+    {'1': 'State', '3': 8, '4': 1, '5': 9, '10': 'State'},
+    {'1': 'Detail', '3': 9, '4': 1, '5': 9, '10': 'Detail'},
+    {'1': 'UpdatedAt', '3': 10, '4': 1, '5': 9, '10': 'UpdatedAt'},
+  ],
+};
+
+/// Descriptor for `RouteStatusEntry`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List routeStatusEntryDescriptor = $convert.base64Decode(
+    'ChBSb3V0ZVN0YXR1c0VudHJ5EhwKCVB1YmxpY0tleRgBIAEoCVIJUHVibGljS2V5EhoKCFBlZX'
+    'JOYW1lGAIgASgJUghQZWVyTmFtZRIYCgdOZXR3b3JrGAMgASgJUgdOZXR3b3JrEhwKCUdhdGV3'
+    'YXlJUBgEIAEoCVIJR2F0ZXdheUlQEhwKCUludGVyZmFjZRgFIAEoCVIJSW50ZXJmYWNlEh4KCk'
+    'F1dGhvcml6ZWQYBiABKAhSCkF1dGhvcml6ZWQSHAoJSW5zdGFsbGVkGAcgASgIUglJbnN0YWxs'
+    'ZWQSFAoFU3RhdGUYCCABKAlSBVN0YXRlEhYKBkRldGFpbBgJIAEoCVIGRGV0YWlsEhwKCVVwZG'
+    'F0ZWRBdBgKIAEoCVIJVXBkYXRlZEF0');
+
+@$core.Deprecated('Use routeStatusResponseDescriptor instead')
+const RouteStatusResponse$json = {
+  '1': 'RouteStatusResponse',
+  '2': [
+    {
+      '1': 'Settings',
+      '3': 1,
+      '4': 1,
+      '5': 11,
+      '6': '.JettyNat.RouteSettings',
+      '10': 'Settings'
+    },
+    {
+      '1': 'Routes',
+      '3': 2,
+      '4': 3,
+      '5': 11,
+      '6': '.JettyNat.RouteStatusEntry',
+      '10': 'Routes'
+    },
+    {'1': 'TunActive', '3': 3, '4': 1, '5': 8, '10': 'TunActive'},
+    {'1': 'TunInterface', '3': 4, '4': 1, '5': 9, '10': 'TunInterface'},
+    {'1': 'TunLocalIP', '3': 5, '4': 1, '5': 9, '10': 'TunLocalIP'},
+  ],
+};
+
+/// Descriptor for `RouteStatusResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List routeStatusResponseDescriptor = $convert.base64Decode(
+    'ChNSb3V0ZVN0YXR1c1Jlc3BvbnNlEjMKCFNldHRpbmdzGAEgASgLMhcuSmV0dHlOYXQuUm91dG'
+    'VTZXR0aW5nc1IIU2V0dGluZ3MSMgoGUm91dGVzGAIgAygLMhouSmV0dHlOYXQuUm91dGVTdGF0'
+    'dXNFbnRyeVIGUm91dGVzEhwKCVR1bkFjdGl2ZRgDIAEoCFIJVHVuQWN0aXZlEiIKDFR1bkludG'
+    'VyZmFjZRgEIAEoCVIMVHVuSW50ZXJmYWNlEh4KClR1bkxvY2FsSVAYBSABKAlSClR1bkxvY2Fs'
+    'SVA=');
 
 @$core.Deprecated('Use setPeerPermissionRequestDescriptor instead')
 const SetPeerPermissionRequest$json = {

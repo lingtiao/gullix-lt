@@ -11,6 +11,7 @@
   var shareState = [];
   var trustState = { pending: [], outgoing: [] };
   var logsState = { core: [], web: [], activity: [] };
+  var routeSettingsState = { sharedLans: [], autoRoute: true };
 
   function $(id) { return document.getElementById(id); }
 
@@ -414,12 +415,14 @@
       toast('设备缺少公钥，无法查看权限', true);
       return;
     }
-    permState = { key: key, name: name || '', grants: null, error: '', busy: false, draft: { network: '', protocol: '', portStart: '', portEnd: '' } };
+    permState = { key: key, name: name || '', grants: null, routes: [], accountPeer: false, error: '', busy: false, draft: { network: '', protocol: '', portStart: '', portEnd: '' } };
     showModalHtml('<div class="modal-head"><h3>设备权限</h3><button type="button" class="ghost small" data-action="modal-close">关闭</button></div><div class="muted">正在读取权限…</div>');
     try {
       var data = await api('/api/devices/permissions?' + encodeQuery({ publicKey: key }));
       if (!permState) return;
       permState.grants = data.grants || [];
+      permState.routes = data.routes || [];
+      permState.accountPeer = !!data.accountPeer;
       renderPermissionModal();
     } catch (err) {
       if (!permState) return;
@@ -435,6 +438,24 @@
     var forwardAll = grants.some(isWholeForward);
     permState.rules = grants.filter(isForwardRule);
     var draft = permState.draft || { network: '', protocol: '', portStart: '', portEnd: '' };
+    var routeLabels = {
+      installed: '已安装', denied: '未授权', disabled: '自动路由已关闭', conflict: '冲突',
+      error: '安装失败', tun_inactive: 'TUN 未开启', peer_offline: '对端离线'
+    };
+    var routeRows = (permState.routes || []).map(function (route, index) {
+      var stateText = routeLabels[route.state] || route.state || '';
+      var detail = route.detail ? ' · ' + route.detail : '';
+      return '<div class="rule-item"><div><div class="mono">' + esc(route.network) + '</div>' +
+        '<div class="muted small">' + esc(stateText) + esc(detail) + '</div></div>' +
+        '<label class="switch-inline"><input type="checkbox" class="perm-route-toggle" data-index="' + index + '"' +
+        (route.authorized ? ' checked' : '') + (permState.busy ? ' disabled' : '') + '> 允许</label></div>';
+    }).join('');
+    var routeSection = '<div class="sep"></div><h3>对端共享局域网路由</h3>' +
+      '<p class="note">' + (permState.accountPeer
+        ? '同账号设备默认允许对端共享的局域网网段；关闭某个网段后将拒绝该网段。实际访问仍需双方开启 TUN 并完成组网。'
+        : '跨账号/手动信任设备默认拒绝共享局域网路由；需逐网段授权。必须同时允许 TUN 组网（tun.join）。') + '</p>' +
+      ((permState.routes || []).length ? '<div class="rule-list">' + routeRows + '</div>'
+        : '<div class="empty">对端尚未通告共享局域网网段（需双方开启 TUN 且对端配置了共享网段）</div>');
     var rulesHtml = permState.rules.length
       ? permState.rules.map(function (rule, index) {
           return '<div class="rule-item"><span class="mono">' + esc(forwardRuleSummary(rule)) + '</span>' +
@@ -461,7 +482,8 @@
       '<div class="sep"></div>' +
       '<div class="switch-row"><div><div class="title">允许 TUN 组网（tun.join）</div><div class="desc">控制该设备是否可参与 TUN 组网；实际组网仍需双方开启 TUN。</div></div>' +
       '<input type="checkbox" id="permTun"' + (tun ? ' checked' : '') + (permState.busy ? ' disabled' : '') + '></div>' +
-      '<div class="switch-row"><div><div class="title">允许访问全部已发布服务</div><div class="desc">forward.access 空条件；开启时隐藏并保留已有细规则。</div></div>' +
+      routeSection +
+      '<div class="sep"></div><div class="switch-row"><div><div class="title">允许访问全部已发布服务</div><div class="desc">forward.access 空条件；开启时隐藏并保留已有细规则。</div></div>' +
       '<input type="checkbox" id="permForwardAll"' + (forwardAll ? ' checked' : '') + (permState.busy ? ' disabled' : '') + '></div>' +
       editor +
       '<div class="error">' + esc(permState.error || '') + '</div>'
@@ -478,6 +500,14 @@
         mutatePermission({ publicKey: permState.key, capability: 'forward.access', remove: !fullInput.checked });
       });
     }
+    var routeInputs = document.querySelectorAll('.perm-route-toggle');
+    routeInputs.forEach(function (input) {
+      input.addEventListener('change', function () {
+        var route = (permState.routes || [])[Number(input.dataset.index)];
+        if (!route) return;
+        mutatePermission({ publicKey: permState.key, capability: 'lan.route', network: route.network, remove: !input.checked });
+      });
+    });
   }
 
   async function mutatePermission(payload) {
@@ -489,9 +519,13 @@
       var result = await api('/api/devices/permissions', { method: 'POST', body: payload });
       if (result && Array.isArray(result.grants)) {
         permState.grants = result.grants;
+        if (Array.isArray(result.routes)) permState.routes = result.routes;
+        if (typeof result.accountPeer === 'boolean') permState.accountPeer = result.accountPeer;
       } else {
         var refreshed = await api('/api/devices/permissions?' + encodeQuery({ publicKey: permState.key }));
         permState.grants = refreshed.grants || [];
+        permState.routes = refreshed.routes || [];
+        permState.accountPeer = !!refreshed.accountPeer;
       }
       if (payload.capability === 'forward.access' && payload.remove === false && !payload.network && !payload.protocol && !payload.portStart && !payload.portEnd) {
         // Full access toggled; fine rules are preserved server-side and hidden.
@@ -957,7 +991,50 @@
       '</div>';
   }
 
-  function renderSettings(data) {
+  function routeStateLabel(state) {
+    var labels = {
+      installed: '已安装', denied: '未授权', disabled: '自动路由已关闭', conflict: '冲突',
+      error: '安装失败', tun_inactive: 'TUN 未开启', peer_offline: '对端离线'
+    };
+    return labels[state] || state || '';
+  }
+
+  function routesPanelHtml(routeData) {
+    var data = routeData || {};
+    var settings = data.settings || {};
+    routeSettingsState.sharedLans = Array.isArray(settings.sharedLans) ? settings.sharedLans.slice() : [];
+    routeSettingsState.autoRoute = settings.autoRoute !== false;
+    var shared = routeSettingsState.sharedLans;
+    var sharedHtml = shared.length ? shared.map(function (cidr) {
+      return '<div class="rule-item"><span class="mono">' + esc(cidr) + '</span>' +
+        '<button type="button" class="danger small" data-action="routes-shared-remove" data-cidr="' + esc(cidr) + '">移除</button></div>';
+    }).join('') : '<div class="empty">尚未配置共享局域网网段（仅 OpenWrt/Linux 网关需要）</div>';
+    var routes = Array.isArray(data.routes) ? data.routes : [];
+    var rows = routes.length ? routes.map(function (r) {
+      var status = routeStateLabel(r.state) + (r.installed ? ' · 已安装' : ' · 未安装');
+      return '<tr><td>' + esc(r.peerName || '—') + '<div class="muted small mono">' + esc(shortKey(r.publicKey || '')) + '</div></td>' +
+        '<td class="mono">' + esc(r.network || '') + '</td>' +
+        '<td>' + esc(status) + (r.detail ? '<div class="muted small">' + esc(r.detail) + '</div>' : '') + '</td>' +
+        '<td class="mono">' + esc(r.gatewayIp || '—') + '</td><td class="mono">' + esc(r.interface || '—') + '</td></tr>';
+    }).join('') : '<tr><td colspan="5" class="empty">暂无对端共享路由状态（需对端开启 TUN 并通告共享网段）</td></tr>';
+    var errorHtml = data.__error ? '<div class="error">' + esc(data.__error) + '</div>' : '';
+    return '<div class="panel"><div class="panel-head"><h3>局域网网关与自动路由</h3>' +
+      badge(data.tunActive ? 'TUN 已开启' : 'TUN 未开启', data.tunActive ? 'ok' : '') + '</div>' +
+      '<p class="note">网关共享网段通过已认证的节点通道通告给已授权 TUN 对端；客户端自动将授权网段安装为经对端 TUN 的 OS 路由。自动路由总开关默认开启；关闭后保留手动 client-route.sh / route 命令方式。不做默认路由/WAN 出口。</p>' +
+      '<div class="switch-row"><div><div class="title">自动添加对端局域网路由</div><div class="desc">同账号设备默认接受（可逐网段关闭）；跨账号/手动信任设备默认拒绝，需在设备权限中逐网段允许；撤销权限、TUN 关闭或对端离线时自动清理。</div></div>' +
+      '<div class="btn-row"><input type="checkbox" id="routeAuto"' + (routeSettingsState.autoRoute ? ' checked' : '') + '><button type="button" class="secondary small" data-action="routes-save-auto">保存开关</button></div></div>' +
+      '<div class="sep"></div><h4>共享局域网网段（最多 8 个，仅网关需要）</h4>' +
+      '<p class="note">写入核心数据目录 <code>config/gateway-settings.json</code>。OpenWrt 防火墙（nft）仍按安装脚本的单一 <code>--lan-cidr</code> 放行；更改后请用 <code>sh install.sh --gateway --lan-cidr ...</code> 同步防火墙并重新加载。修改保存后立即向当前在线且已开启 TUN 的对端重新通告/撤回。</p>' +
+      '<div class="rule-list">' + sharedHtml + '</div>' +
+      '<div class="form-inline"><div><label for="routeSharedInput">添加共享 LAN CIDR（例如 192.168.2.0/24）</label><input id="routeSharedInput" placeholder="192.168.2.0/24"></div>' +
+      '<button type="button" data-action="routes-shared-add">添加并保存</button></div>' +
+      '<div class="sep"></div><h4>对端共享路由状态</h4>' +
+      '<div class="btn-row"><button type="button" class="secondary small" data-action="routes-retry">刷新并重新通告</button></div>' +
+      '<div class="table-wrap mt"><table><thead><tr><th>对端</th><th>网段</th><th>状态</th><th>网关虚拟 IP</th><th>接口</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      errorHtml + '</div>';
+  }
+
+  function renderSettings(data, routeData) {
     var page = $('settingsPage');
     if (!page) return;
     var accountUrl = data.accountServiceURL || {};
@@ -974,6 +1051,7 @@
       '<div class="switch-row"><div><div class="title">同账号设备自动连接</div><div class="desc">写入 config/auto-connect-same-account（on/off）；关闭后核心停止自动连接同账号设备。</div></div>' +
       '<div class="btn-row"><input type="checkbox" id="settingAutoConnect"' + (data.autoConnectSameAccount ? ' checked' : '') + '><button type="button" class="secondary small" data-action="settings-save-auto-connect">保存自动连接</button></div></div>' +
       '</div>' +
+      routesPanelHtml(routeData) +
       '<div class="panel"><div class="panel-head"><h3>账号服务地址</h3></div>' +
       '<p class="note">同步到数据目录 <code>config/account-service-url</code> 与 <code>config/gullix-core.env</code>（systemd 生成的 <code>gullix-core.service</code> 可通过 EnvironmentFile 读取），并注入 <code>gullix-init</code> 与之后由 Web 启动的核心进程的 <code>GULLIX_PORTAL_URL</code> 环境变量。仅支持 HTTPS；HTTP 仅允许本机回环开发地址。</p>' +
       '<div class="form-inline"><div><label for="settingAccountURL">自定义账号服务地址（留空恢复默认/环境变量）</label><input id="settingAccountURL" value="' + esc(accountUrl.custom || '') + '" placeholder="https://portal.example.com"></div>' +
@@ -1010,8 +1088,11 @@
     var page = $('settingsPage');
     if (page) page.innerHTML = '<div class="panel">正在读取设置…</div>';
     try {
-      var data = await api('/api/settings');
-      renderSettings(data);
+      var results = await Promise.all([
+        api('/api/settings'),
+        api('/api/routes').catch(function (routeErr) { return { __error: routeErr && routeErr.message ? routeErr.message : String(routeErr) }; })
+      ]);
+      renderSettings(results[0], results[1]);
     } catch (err) {
       if (!page) return;
       page.innerHTML = '<div class="panel"><div class="error">' + esc(err.message) + '</div></div>';
@@ -1250,6 +1331,40 @@
         if (!autoInput) return;
         await api('/api/settings/auto-connect', { method: 'POST', body: { enabled: !!autoInput.checked } });
         toast('同账号自动连接设置已保存');
+        await loadSettings();
+        return;
+      }
+      case 'routes-save-auto': {
+        var routeAutoInput = $('routeAuto');
+        if (!routeAutoInput) return;
+        var autoRouteResp = await api('/api/routes/settings', { method: 'POST', body: { sharedLans: routeSettingsState.sharedLans, autoRoute: !!routeAutoInput.checked } });
+        toast((autoRouteResp && autoRouteResp.warning) || (autoRouteResp && autoRouteResp.message) || '自动路由开关已保存');
+        await loadSettings();
+        return;
+      }
+      case 'routes-shared-add': {
+        var routeCidrInput = $('routeSharedInput');
+        var newCidr = routeCidrInput ? routeCidrInput.value.trim() : '';
+        if (!newCidr) { toast('请输入 IPv4 局域网 CIDR', true); return; }
+        var nextLans = routeSettingsState.sharedLans.concat([newCidr]);
+        var addRouteResp = await api('/api/routes/settings', { method: 'POST', body: { sharedLans: nextLans, autoRoute: routeSettingsState.autoRoute } });
+        toast((addRouteResp && addRouteResp.warning) || (addRouteResp && addRouteResp.message) || '共享局域网网段已保存');
+        await loadSettings();
+        return;
+      }
+      case 'routes-shared-remove': {
+        var removeCidr = target.dataset.cidr || '';
+        if (!removeCidr) return;
+        if (!requireConfirm('确定移除共享网段 ' + removeCidr + '？将立即撤回对端通告。')) return;
+        var filteredLans = routeSettingsState.sharedLans.filter(function (item) { return item !== removeCidr; });
+        var removeRouteResp = await api('/api/routes/settings', { method: 'POST', body: { sharedLans: filteredLans, autoRoute: routeSettingsState.autoRoute } });
+        toast((removeRouteResp && removeRouteResp.warning) || (removeRouteResp && removeRouteResp.message) || '共享局域网网段已移除');
+        await loadSettings();
+        return;
+      }
+      case 'routes-retry': {
+        var retryResp = await api('/api/routes/settings', { method: 'POST', body: { sharedLans: routeSettingsState.sharedLans, autoRoute: routeSettingsState.autoRoute } });
+        toast((retryResp && retryResp.warning) || (retryResp && retryResp.message) || '路由状态已刷新并重新通告');
         await loadSettings();
         return;
       }

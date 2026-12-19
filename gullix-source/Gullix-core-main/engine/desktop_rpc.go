@@ -42,11 +42,13 @@ func (s *CoreGrpcServer) TrustPeer(ctx context.Context, r *core_grpc.TrustPeerRe
 }
 
 func (s *CoreGrpcServer) GetPeerPermissions(_ context.Context, r *core_grpc.GetPeerPermissionsRequest) (*core_grpc.GetPeerPermissionsResponse, error) {
-	permission, known := s.coreMgr.GetConfig().PeerPermissionSnapshot(r.GetPublicKey())
+	cfg := s.coreMgr.GetConfig()
+	permission, known := cfg.PeerPermissionSnapshot(r.GetPublicKey())
 	if !known {
 		return nil, status.Error(codes.NotFound, "设备尚未准入或已被屏蔽")
 	}
-	response := &core_grpc.GetPeerPermissionsResponse{}
+	key := strings.ToLower(strings.TrimSpace(r.GetPublicKey()))
+	response := &core_grpc.GetPeerPermissionsResponse{AccountPeer: cfg.IsAccountPeer(key)}
 	if permission.TunJoin {
 		response.Grants = append(response.Grants, &core_grpc.PeerPermissionGrant{Capability: JettyNat.CapabilityTunJoin})
 	}
@@ -61,6 +63,36 @@ func (s *CoreGrpcServer) GetPeerPermissions(_ context.Context, r *core_grpc.GetP
 				PortStart:  grant.PortStart,
 				PortEnd:    grant.PortEnd,
 			})
+		}
+	}
+	lanGrants := make(map[string]bool)
+	appendLANRouteGrant := func(network string) {
+		if network == "" || lanGrants[network] {
+			return
+		}
+		lanGrants[network] = true
+		response.Grants = append(response.Grants, &core_grpc.PeerPermissionGrant{
+			Capability: JettyNat.CapabilityLANRoute,
+			Network:    network,
+		})
+	}
+	if routes, _ := s.coreMgr.PeerRoutes(key); len(routes) > 0 {
+		for _, route := range routes {
+			response.Routes = append(response.Routes, &core_grpc.PeerAdvertisedRoute{
+				Network:    route.Network,
+				Authorized: route.Authorized,
+				Installed:  route.Installed,
+				State:      route.State,
+				Detail:     route.Detail,
+			})
+			if route.Authorized {
+				appendLANRouteGrant(route.Network)
+			}
+		}
+	}
+	if !response.AccountPeer {
+		for _, network := range permission.AllowLANRoutes {
+			appendLANRouteGrant(network)
 		}
 	}
 	return response, nil
@@ -95,11 +127,80 @@ func (s *CoreGrpcServer) SetPeerPermission(_ context.Context, r *core_grpc.SetPe
 				return nil, status.Error(codes.InvalidArgument, err.Error())
 			}
 		}
+	case JettyNat.CapabilityLANRoute:
+		if strings.TrimSpace(r.Protocol) != "" || r.PortStart != 0 || r.PortEnd != 0 || strings.TrimSpace(r.Network) == "" {
+			return nil, status.Error(codes.InvalidArgument, "局域网路由权限需要且仅需要 Network CIDR")
+		}
+		if err := cfg.SetLANRoutePermission(r.PublicKey, r.Network, !r.Remove); err != nil {
+			return nil, status.Error(codes.InvalidArgument, err.Error())
+		}
 	default:
 		return nil, status.Error(codes.InvalidArgument, "不支持的能力")
 	}
 	cfg.EnforcePeerPermissions(r.PublicKey)
+	s.coreMgr.ReconcilePeerRoutes(r.PublicKey)
 	return &core_grpc.BaseResponse{Success: true}, nil
+}
+
+func (s *CoreGrpcServer) GetRouteSettings(context.Context, *core_grpc.NullRequest) (*core_grpc.RouteSettings, error) {
+	settings := JettyNat.DefaultRouteSettings()
+	if s.coreMgr != nil {
+		settings = s.coreMgr.GetRouteSettings()
+	}
+	return &core_grpc.RouteSettings{
+		SharedLANs: append([]string(nil), settings.SharedLANs...),
+		AutoRoute:  settings.AutoRoute,
+	}, nil
+}
+
+func (s *CoreGrpcServer) SetRouteSettings(_ context.Context, r *core_grpc.RouteSettings) (*core_grpc.BaseResponse, error) {
+	if r == nil {
+		return nil, status.Error(codes.InvalidArgument, "缺少路由配置")
+	}
+	if s.coreMgr == nil {
+		return nil, status.Error(codes.Unavailable, "核心未运行")
+	}
+	if err := s.coreMgr.SetRouteSettings(JettyNat.RouteSettings{
+		SharedLANs: append([]string(nil), r.GetSharedLANs()...),
+		AutoRoute:  r.GetAutoRoute(),
+	}); err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	return &core_grpc.BaseResponse{Success: true, Message: "路由配置已保存并生效"}, nil
+}
+
+func (s *CoreGrpcServer) GetRouteStatus(context.Context, *core_grpc.NullRequest) (*core_grpc.RouteStatusResponse, error) {
+	response := &core_grpc.RouteStatusResponse{}
+	settings := JettyNat.DefaultRouteSettings()
+	tunActive, tunIface, tunIP := false, "", ""
+	var entries []JettyNat.RouteStatusEntry
+	if s.coreMgr != nil {
+		settings = s.coreMgr.GetRouteSettings()
+		entries = s.coreMgr.RouteStatus()
+		tunActive, tunIface, tunIP = s.coreMgr.LocalTunStatus()
+	}
+	response.Settings = &core_grpc.RouteSettings{
+		SharedLANs: append([]string(nil), settings.SharedLANs...),
+		AutoRoute:  settings.AutoRoute,
+	}
+	response.TunActive = tunActive
+	response.TunInterface = tunIface
+	response.TunLocalIP = tunIP
+	for _, entry := range entries {
+		response.Routes = append(response.Routes, &core_grpc.RouteStatusEntry{
+			PublicKey:  entry.PublicKey,
+			PeerName:   entry.PeerName,
+			Network:    entry.Network,
+			GatewayIP:  entry.GatewayIP,
+			Interface:  entry.Interface,
+			Authorized: entry.Authorized,
+			Installed:  entry.Installed,
+			State:      entry.State,
+			Detail:     entry.Detail,
+			UpdatedAt:  entry.UpdatedAt,
+		})
+	}
+	return response, nil
 }
 
 func (s *CoreGrpcServer) GetForwardBlockedAddresses(context.Context, *core_grpc.NullRequest) (*core_grpc.ForwardBlockedAddresses, error) {

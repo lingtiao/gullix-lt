@@ -8,13 +8,17 @@ import 'package:gullix_desktop/core/models.dart';
 import 'package:gullix_desktop/core/peer_permission_rules.dart';
 
 class PermissionGateway extends DemoGateway {
-  PermissionGateway({this.accountPeer = false})
-    : _fullForward = accountPeer,
-      _tunAllowed = accountPeer;
+  PermissionGateway({
+    this.accountPeer = false,
+    List<PeerAdvertisedRoute>? routes,
+  }) : _routes = routes ?? const [],
+       _fullForward = accountPeer,
+       _tunAllowed = accountPeer;
 
   bool accountPeer;
   bool _fullForward;
   bool _tunAllowed;
+  List<PeerAdvertisedRoute> _routes;
   final List<PeerPermission> _rules = [];
   final List<({String key, PeerPermission permission, bool remove})> calls = [];
   String? error;
@@ -22,6 +26,9 @@ class PermissionGateway extends DemoGateway {
   @override
   Map<String, String> get accountPeers =>
       accountPeer ? {'a' * 64: 'account peer'} : const {};
+
+  @override
+  Future<List<PeerAdvertisedRoute>> peerRoutes(String key) async => _routes;
 
   @override
   Future<List<PeerPermission>> peerPermissions(String key) async => [
@@ -37,6 +44,22 @@ class PermissionGateway extends DemoGateway {
   }) async {
     calls.add((key: key, permission: permission, remove: remove));
     if (error case final message?) throw StateError(message);
+    if (permission.capability == 'lan.route') {
+      _routes = [
+        for (final route in _routes)
+          if (route.network == permission.network)
+            (
+              network: route.network,
+              authorized: !remove,
+              installed: !remove,
+              state: remove ? 'denied' : 'installed',
+              detail: remove ? '未授权访问该局域网网段' : '路由已安装',
+            )
+          else
+            route,
+      ];
+      return;
+    }
     if (permission.capability == 'tun.join') {
       _tunAllowed = !remove;
       return;
@@ -262,6 +285,51 @@ void main() {
     expect(find.text('192.168.1.0/24'), findsOneWidget);
     expect(find.textContaining('任意协议 · 53'), findsOneWidget);
 
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(controller.shutdown);
+  });
+
+  testWidgets('advertised LAN routes are denied by default and toggle lan.route grant', (
+    tester,
+  ) async {
+    final gateway = PermissionGateway(
+      accountPeer: false,
+      routes: const [
+        (
+          network: '192.168.2.0/24',
+          authorized: false,
+          installed: false,
+          state: 'denied',
+          detail: '未授权访问该局域网网段',
+        ),
+      ],
+    );
+    final controller = await openPeerPermissions(tester, gateway);
+    expect(find.text('对端共享局域网路由'), findsOneWidget);
+    final routeSwitch = find.widgetWithText(
+      SwitchListTile,
+      '192.168.2.0/24',
+    );
+    expect(routeSwitch, findsOneWidget);
+    expect(tester.widget<SwitchListTile>(routeSwitch).value, isFalse);
+    await tester.ensureVisible(routeSwitch);
+    await tester.tap(routeSwitch);
+    await tester.pumpAndSettle();
+    expect(gateway.calls.single.permission, (
+      capability: 'lan.route',
+      network: '192.168.2.0/24',
+      protocol: '',
+      portStart: 0,
+      portEnd: 0,
+    ));
+    expect(gateway.calls.single.remove, isFalse);
+    expect(tester.widget<SwitchListTile>(routeSwitch).value, isTrue);
+    await tester.ensureVisible(routeSwitch);
+    await tester.tap(routeSwitch);
+    await tester.pumpAndSettle();
+    expect(gateway.calls.last.permission.capability, 'lan.route');
+    expect(gateway.calls.last.remove, isTrue);
+    expect(tester.widget<SwitchListTile>(routeSwitch).value, isFalse);
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(controller.shutdown);
   });

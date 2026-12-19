@@ -118,6 +118,27 @@ class CoreEngineClient extends $grpc.Client {
     return $createUnaryCall(_$setPeerPermission, request, options: options);
   }
 
+  $grpc.ResponseFuture<$0.RouteSettings> getRouteSettings(
+    $0.NullRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$getRouteSettings, request, options: options);
+  }
+
+  $grpc.ResponseFuture<$0.BaseResponse> setRouteSettings(
+    $0.RouteSettings request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$setRouteSettings, request, options: options);
+  }
+
+  $grpc.ResponseFuture<$0.RouteStatusResponse> getRouteStatus(
+    $0.NullRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$getRouteStatus, request, options: options);
+  }
+
   /// 状态查询类
   $grpc.ResponseFuture<$0.GetViewInfoResponse> getViewInfo(
     $0.NullRequest request, {
@@ -398,6 +419,21 @@ class CoreEngineClient extends $grpc.Client {
           '/JettyNat.CoreEngine/SetPeerPermission',
           ($0.SetPeerPermissionRequest value) => value.writeToBuffer(),
           $0.BaseResponse.fromBuffer);
+  static final _$getRouteSettings =
+      $grpc.ClientMethod<$0.NullRequest, $0.RouteSettings>(
+          '/JettyNat.CoreEngine/GetRouteSettings',
+          ($0.NullRequest value) => value.writeToBuffer(),
+          $0.RouteSettings.fromBuffer);
+  static final _$setRouteSettings =
+      $grpc.ClientMethod<$0.RouteSettings, $0.BaseResponse>(
+          '/JettyNat.CoreEngine/SetRouteSettings',
+          ($0.RouteSettings value) => value.writeToBuffer(),
+          $0.BaseResponse.fromBuffer);
+  static final _$getRouteStatus =
+      $grpc.ClientMethod<$0.NullRequest, $0.RouteStatusResponse>(
+          '/JettyNat.CoreEngine/GetRouteStatus',
+          ($0.NullRequest value) => value.writeToBuffer(),
+          $0.RouteStatusResponse.fromBuffer);
   static final _$getViewInfo =
       $grpc.ClientMethod<$0.NullRequest, $0.GetViewInfoResponse>(
           '/JettyNat.CoreEngine/GetViewInfo',
@@ -642,6 +678,27 @@ abstract class CoreEngineServiceBase extends $grpc.Service {
             ($core.List<$core.int> value) =>
                 $0.SetPeerPermissionRequest.fromBuffer(value),
             ($0.BaseResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.NullRequest, $0.RouteSettings>(
+        'GetRouteSettings',
+        getRouteSettings_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) => $0.NullRequest.fromBuffer(value),
+        ($0.RouteSettings value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.RouteSettings, $0.BaseResponse>(
+        'SetRouteSettings',
+        setRouteSettings_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) => $0.RouteSettings.fromBuffer(value),
+        ($0.BaseResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.NullRequest, $0.RouteStatusResponse>(
+        'GetRouteStatus',
+        getRouteStatus_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) => $0.NullRequest.fromBuffer(value),
+        ($0.RouteStatusResponse value) => value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.NullRequest, $0.GetViewInfoResponse>(
         'GetViewInfo',
         getViewInfo_Pre,
@@ -983,6 +1040,30 @@ abstract class CoreEngineServiceBase extends $grpc.Service {
 
   $async.Future<$0.BaseResponse> setPeerPermission(
       $grpc.ServiceCall call, $0.SetPeerPermissionRequest request);
+
+  $async.Future<$0.RouteSettings> getRouteSettings_Pre(
+      $grpc.ServiceCall $call, $async.Future<$0.NullRequest> $request) async {
+    return getRouteSettings($call, await $request);
+  }
+
+  $async.Future<$0.RouteSettings> getRouteSettings(
+      $grpc.ServiceCall call, $0.NullRequest request);
+
+  $async.Future<$0.BaseResponse> setRouteSettings_Pre(
+      $grpc.ServiceCall $call, $async.Future<$0.RouteSettings> $request) async {
+    return setRouteSettings($call, await $request);
+  }
+
+  $async.Future<$0.BaseResponse> setRouteSettings(
+      $grpc.ServiceCall call, $0.RouteSettings request);
+
+  $async.Future<$0.RouteStatusResponse> getRouteStatus_Pre(
+      $grpc.ServiceCall $call, $async.Future<$0.NullRequest> $request) async {
+    return getRouteStatus($call, await $request);
+  }
+
+  $async.Future<$0.RouteStatusResponse> getRouteStatus(
+      $grpc.ServiceCall call, $0.NullRequest request);
 
   $async.Future<$0.GetViewInfoResponse> getViewInfo_Pre(
       $grpc.ServiceCall $call, $async.Future<$0.NullRequest> $request) async {

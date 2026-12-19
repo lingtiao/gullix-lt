@@ -201,6 +201,24 @@ func MsgHandler(info *Info, msg Msg) Msg {
 			return Msg{Type: Response, Success: false, Message: err.Error()}
 		}
 		return Msg{Type: Response, Success: true}
+	case RouteMsgAdvertise:
+		manager := GetManager()
+		if manager == nil || manager.routes == nil || !info.peerAuthorized() {
+			return Msg{Type: Response, Success: false, Message: "身份认证尚未完成"}
+		}
+		if err := manager.routes.HandleAdvertisement(info, msg.Data); err != nil {
+			return Msg{Type: Response, Success: false, Message: err.Error()}
+		}
+		return Msg{Type: Response, Success: true}
+	case RouteMsgRequest:
+		manager := GetManager()
+		if manager == nil || manager.routes == nil || !info.peerAuthorized() {
+			return Msg{Type: Response, Success: false, Message: "身份认证尚未完成"}
+		}
+		if err := manager.routes.HandleRouteRequest(info); err != nil {
+			return Msg{Type: Response, Success: false, Message: err.Error()}
+		}
+		return Msg{Type: Response, Success: true}
 	case ForwardStopMsg:
 		f, ok := info.GetForward(msg.Message)
 		if ok {

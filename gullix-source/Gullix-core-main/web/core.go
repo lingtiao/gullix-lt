@@ -105,6 +105,46 @@ type CorePermissionGrant struct {
 	PortEnd    uint32 `json:"portEnd"`
 }
 
+type CoreAdvertisedRoute struct {
+	Network    string `json:"network"`
+	Authorized bool   `json:"authorized"`
+	Installed  bool   `json:"installed"`
+	State      string `json:"state"`
+	Detail     string `json:"detail"`
+}
+
+type CorePeerPermissionDetails struct {
+	Grants      []CorePermissionGrant `json:"grants"`
+	Routes      []CoreAdvertisedRoute `json:"routes"`
+	AccountPeer bool                  `json:"accountPeer"`
+}
+
+type CoreRouteSettings struct {
+	SharedLANs []string `json:"sharedLans"`
+	AutoRoute  bool     `json:"autoRoute"`
+}
+
+type CoreRouteStatusEntry struct {
+	PublicKey  string `json:"publicKey"`
+	PeerName   string `json:"peerName"`
+	Network    string `json:"network"`
+	GatewayIP  string `json:"gatewayIp"`
+	Interface  string `json:"interface"`
+	Authorized bool   `json:"authorized"`
+	Installed  bool   `json:"installed"`
+	State      string `json:"state"`
+	Detail     string `json:"detail"`
+	UpdatedAt  string `json:"updatedAt"`
+}
+
+type CoreRouteStatus struct {
+	Settings     CoreRouteSettings      `json:"settings"`
+	Routes       []CoreRouteStatusEntry `json:"routes"`
+	TunActive    bool                   `json:"tunActive"`
+	TunInterface string                 `json:"tunInterface"`
+	TunLocalIP   string                 `json:"tunLocalIp"`
+}
+
 type CorePermissionRequest struct {
 	PublicKey  string `json:"publicKey"`
 	Capability string `json:"capability"`
@@ -136,7 +176,11 @@ type CoreClient interface {
 	Remove(context.Context, string) error
 	Reconnect(context.Context, string) error
 	GetPeerPermissions(context.Context, string) ([]CorePermissionGrant, error)
+	GetPeerPermissionDetails(context.Context, string) (CorePeerPermissionDetails, error)
 	SetPeerPermission(context.Context, CorePermissionRequest) error
+	GetRouteSettings(context.Context) (CoreRouteSettings, error)
+	SetRouteSettings(context.Context, CoreRouteSettings) error
+	GetRouteStatus(context.Context) (CoreRouteStatus, error)
 	SetNewForward(context.Context, string, string, []string, string) error
 	DeleteForward(context.Context, string) error
 	OpenForward(context.Context, string, string, string) error
@@ -608,6 +652,66 @@ func (g *GRPCCore) GetPeerPermissions(ctx context.Context, key string) ([]CorePe
 		out = append(out, CorePermissionGrant{Capability: grant.GetCapability(), Network: grant.GetNetwork(), Protocol: grant.GetProtocol(), PortStart: grant.GetPortStart(), PortEnd: grant.GetPortEnd()})
 	}
 	return out, nil
+}
+
+func (g *GRPCCore) GetPeerPermissionDetails(ctx context.Context, key string) (CorePeerPermissionDetails, error) {
+	resp, err := callCore(ctx, g, 5*time.Second, func(c context.Context, cl pb.CoreEngineClient) (*pb.GetPeerPermissionsResponse, error) {
+		return cl.GetPeerPermissions(c, &pb.GetPeerPermissionsRequest{PublicKey: key})
+	})
+	if err != nil {
+		return CorePeerPermissionDetails{}, err
+	}
+	out := CorePeerPermissionDetails{AccountPeer: resp.GetAccountPeer()}
+	for _, grant := range resp.GetGrants() {
+		out.Grants = append(out.Grants, CorePermissionGrant{Capability: grant.GetCapability(), Network: grant.GetNetwork(), Protocol: grant.GetProtocol(), PortStart: grant.GetPortStart(), PortEnd: grant.GetPortEnd()})
+	}
+	for _, route := range resp.GetRoutes() {
+		out.Routes = append(out.Routes, CoreAdvertisedRoute{Network: route.GetNetwork(), Authorized: route.GetAuthorized(), Installed: route.GetInstalled(), State: route.GetState(), Detail: route.GetDetail()})
+	}
+	return out, nil
+}
+
+func (g *GRPCCore) GetRouteSettings(ctx context.Context) (CoreRouteSettings, error) {
+	resp, err := callCore(ctx, g, 5*time.Second, func(c context.Context, cl pb.CoreEngineClient) (*pb.RouteSettings, error) {
+		return cl.GetRouteSettings(c, &pb.NullRequest{})
+	})
+	if err != nil {
+		return CoreRouteSettings{}, err
+	}
+	return CoreRouteSettings{SharedLANs: append([]string(nil), resp.GetSharedLANs()...), AutoRoute: resp.GetAutoRoute()}, nil
+}
+
+func (g *GRPCCore) SetRouteSettings(ctx context.Context, settings CoreRouteSettings) error {
+	resp, err := callCore(ctx, g, 8*time.Second, func(c context.Context, cl pb.CoreEngineClient) (*pb.BaseResponse, error) {
+		return cl.SetRouteSettings(c, &pb.RouteSettings{SharedLANs: settings.SharedLANs, AutoRoute: settings.AutoRoute})
+	})
+	_, err = baseResponse(resp, err)
+	return err
+}
+
+func (g *GRPCCore) GetRouteStatus(ctx context.Context) (CoreRouteStatus, error) {
+	resp, err := callCore(ctx, g, 5*time.Second, func(c context.Context, cl pb.CoreEngineClient) (*pb.RouteStatusResponse, error) {
+		return cl.GetRouteStatus(c, &pb.NullRequest{})
+	})
+	if err != nil {
+		return CoreRouteStatus{}, err
+	}
+	status := CoreRouteStatus{
+		TunActive:    resp.GetTunActive(),
+		TunInterface: resp.GetTunInterface(),
+		TunLocalIP:   resp.GetTunLocalIP(),
+	}
+	if s := resp.GetSettings(); s != nil {
+		status.Settings = CoreRouteSettings{SharedLANs: append([]string(nil), s.GetSharedLANs()...), AutoRoute: s.GetAutoRoute()}
+	}
+	for _, route := range resp.GetRoutes() {
+		status.Routes = append(status.Routes, CoreRouteStatusEntry{
+			PublicKey: route.GetPublicKey(), PeerName: route.GetPeerName(), Network: route.GetNetwork(),
+			GatewayIP: route.GetGatewayIP(), Interface: route.GetInterface(), Authorized: route.GetAuthorized(),
+			Installed: route.GetInstalled(), State: route.GetState(), Detail: route.GetDetail(), UpdatedAt: route.GetUpdatedAt(),
+		})
+	}
+	return status, nil
 }
 
 func (g *GRPCCore) SetPeerPermission(ctx context.Context, req CorePermissionRequest) error {
