@@ -20,12 +20,13 @@ const (
 )
 
 type PeerPermission struct {
-	TunJoin            bool `json:"-"`
-	ForwardAccess      bool `json:"-"`
-	DenyAccountTUN     bool `json:"deny_account_tun,omitempty"`
-	DenyAccountForward bool `json:"deny_account_forward,omitempty"`
-	AllowTun           bool `json:"allow_tun,omitempty"`
-	AllowForward       bool `json:"allow_forward,omitempty"`
+	TunJoin            bool           `json:"-"`
+	ForwardAccess      bool           `json:"-"`
+	DenyAccountTUN     bool           `json:"deny_account_tun,omitempty"`
+	DenyAccountForward bool           `json:"deny_account_forward,omitempty"`
+	AllowTun           bool           `json:"allow_tun,omitempty"`
+	AllowForward       bool           `json:"allow_forward,omitempty"`
+	ForwardGrants      []ForwardGrant `json:"forward_grants,omitempty"`
 }
 
 func LoadPeerPermissions(path string) (map[string]PeerPermission, error) {
@@ -40,11 +41,17 @@ func LoadPeerPermissions(path string) (map[string]PeerPermission, error) {
 	if err := json.Unmarshal(data, &permissions); err != nil {
 		return nil, fmt.Errorf("读取对端权限配置失败: %w", err)
 	}
-	for key := range permissions {
+	for key, permission := range permissions {
 		decoded, err := hex.DecodeString(key)
 		if err != nil || len(decoded) != 32 || strings.ToLower(key) != key {
 			return nil, errors.New("对端权限配置包含无效公钥")
 		}
+		grants, err := normalizeForwardGrants(permission.ForwardGrants)
+		if err != nil {
+			return nil, fmt.Errorf("对端权限配置包含无效转发规则: %w", err)
+		}
+		permission.ForwardGrants = grants
+		permissions[key] = permission
 	}
 	return permissions, nil
 }
@@ -99,7 +106,7 @@ func (a *AppConfig) SetTunPermission(key string, allow bool) error {
 	} else {
 		permission.AllowTun = allow
 	}
-	if permission == (PeerPermission{}) {
+	if permissionIsEmpty(permission) {
 		delete(next, key)
 	} else {
 		next[key] = permission
@@ -133,7 +140,7 @@ func (a *AppConfig) SetForwardAccess(key string, allow bool) error {
 	} else {
 		permission.AllowForward = allow
 	}
-	if permission == (PeerPermission{}) {
+	if permissionIsEmpty(permission) {
 		delete(next, key)
 	} else {
 		next[key] = permission
@@ -152,7 +159,7 @@ func (a *AppConfig) PeerPermissionSnapshot(key string) (permission PeerPermissio
 	if !a.allowsPeerFeaturesLocked(key, temporaryAdmission) {
 		return PeerPermission{}, false
 	}
-	permission = a.PeerPermissions[key]
+	permission = a.PeerPermissions[key].clone()
 	permission.TunJoin = a.allowsTunJoinLocked(key, temporaryAdmission)
 	permission.ForwardAccess = a.allowsForwardAccessLocked(key, temporaryAdmission)
 	return permission, true
@@ -218,13 +225,16 @@ func (a *AppConfig) allowsPeerFeaturesLocked(key string, temporaryAdmission bool
 func clonePeerPermissions(permissions map[string]PeerPermission) map[string]PeerPermission {
 	copy := make(map[string]PeerPermission, len(permissions))
 	for key, permission := range permissions {
-		copy[key] = permission
+		copy[key] = permission.clone()
 	}
 	return copy
 }
 
 func (a *AppConfig) allowsForwardListen(key string, forward *Forward) bool {
-	return forward.requested && a.AllowsForwardAccess(key)
+	if forward == nil || !forward.requested {
+		return false
+	}
+	return a.AllowsForwardTarget(key, forward.Info.LAddr, forward.Info.Proto)
 }
 
 const maxRemoteForwardsPerPeer = 32
@@ -273,6 +283,9 @@ func (m *NatInfoManager) allowsForwardDial(key string, forward *Forward) bool {
 }
 
 func (m *NatInfoManager) checkPublishedForward(key string, forward *Forward) error {
+	if forward == nil {
+		return errors.New("无效的转发请求")
+	}
 	if !m.Config.allowsPeerFeatures(key) {
 		return errors.New("对端身份尚未准入")
 	}
@@ -282,6 +295,9 @@ func (m *NatInfoManager) checkPublishedForward(key string, forward *Forward) err
 	service, ok := m.GetForwardServerByName(forward.Name)
 	if !ok || service.LAddr != forward.Info.LAddr || service.Proto != forward.Info.Proto {
 		return errors.New("未找到转发服务")
+	}
+	if !m.Config.AllowsForwardTarget(key, forward.Info.LAddr, forward.Info.Proto) {
+		return errors.New("对端没有访问该转发目标的权限")
 	}
 	return nil
 }

@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -390,6 +391,23 @@ func TestDesktopTLSAuthAndTCPRoundTrip(t *testing.T) {
 	if e != nil || len(services.List) != 1 {
 		t.Fatalf("remote discovery: %v %v", services, e)
 	}
+	portNumber, err := strconv.ParseUint(port, 10, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Manually trusted peers now use the same per-device target check on both
+	// sides; grant only this published service before testing forwarding.
+	for _, pair := range []struct {
+		api *node
+		key string
+	}{{a, b.pub}, {b, a.pub}} {
+		grant := &pb.SetPeerPermissionRequest{
+			PublicKey: pair.key, Capability: JettyNat.CapabilityForwardAccess,
+			Network: ip, Protocol: "tcp", PortStart: uint32(portNumber), PortEnd: uint32(portNumber),
+		}
+		r, e = pair.api.api.SetPeerPermission(pair.api.ctx, grant)
+		must(t, r, e)
+	}
 	occupied, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -505,6 +523,21 @@ func TestDesktopTLSAuthAndTCPRoundTrip(t *testing.T) {
 	}
 	if udpService == "" {
 		t.Fatal("UDP service not discovered")
+	}
+	udpPortNumber, err := strconv.ParseUint(udpPort, 10, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range []struct {
+		api *node
+		key string
+	}{{a, b.pub}, {b, a.pub}} {
+		grant := &pb.SetPeerPermissionRequest{
+			PublicKey: pair.key, Capability: JettyNat.CapabilityForwardAccess,
+			Network: udpIP, Protocol: "udp", PortStart: uint32(udpPortNumber), PortEnd: uint32(udpPortNumber),
+		}
+		r, e = pair.api.api.SetPeerPermission(pair.api.ctx, grant)
+		must(t, r, e)
 	}
 	udpSlot, e := net.ListenPacket("udp", net.JoinHostPort(interfaceIP, "0"))
 	if e != nil {

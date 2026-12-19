@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"core/logger"
 )
 
 const forwardBlockedAddressesName = "forward-blocked-addresses.json"
@@ -103,24 +105,47 @@ func (a *AppConfig) SetForwardBlockedAddresses(addresses []string) error {
 	return nil
 }
 
-func (a *AppConfig) forwardTargetAllowed(endpoint string) bool {
+type forwardTarget struct {
+	addr netip.Addr
+	port uint16
+}
+
+func parseForwardTarget(endpoint string) (forwardTarget, error) {
 	target, err := netip.ParseAddrPort(endpoint)
 	if err != nil || target.Port() == 0 {
-		return false
+		if err == nil {
+			err = errors.New("端口不能为 0")
+		}
+		logger.Sugar.Warnf("无法解析转发目标地址 %q，按拒绝处理: %v", endpoint, err)
+		return forwardTarget{}, fmt.Errorf("转发目标地址无效: %q", endpoint)
 	}
-	address := target.Addr().WithZone("").Unmap()
+	return forwardTarget{
+		addr: target.Addr().WithZone("").Unmap(),
+		port: target.Port(),
+	}, nil
+}
+
+func (a *AppConfig) forwardTargetAllowedLocked(target forwardTarget) bool {
 	loopback4 := netip.AddrFrom4([4]byte{127, 0, 0, 1})
-	a.mu.RLock()
-	defer a.mu.RUnlock()
 	for _, prefix := range a.forwardBlockedAddresses {
-		if prefix.Contains(address) {
+		if prefix.Contains(target.addr) {
 			return false
 		}
 		// An unspecified dial can reach loopback. Go may use IPv4 loopback
 		// for either unspecified address on Windows.
-		if address.IsUnspecified() && (prefix.Contains(loopback4) || address.Is6() && prefix.Contains(netip.IPv6Loopback())) {
+		if target.addr.IsUnspecified() && (prefix.Contains(loopback4) || target.addr.Is6() && prefix.Contains(netip.IPv6Loopback())) {
 			return false
 		}
 	}
 	return true
+}
+
+func (a *AppConfig) forwardTargetAllowed(endpoint string) bool {
+	target, err := parseForwardTarget(endpoint)
+	if err != nil {
+		return false
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.forwardTargetAllowedLocked(target)
 }

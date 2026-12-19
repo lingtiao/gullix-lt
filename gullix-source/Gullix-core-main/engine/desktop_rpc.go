@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"strings"
 )
 
 func (s *CoreGrpcServer) GetMyForwardServers(context.Context, *core_grpc.NullRequest) (*core_grpc.GetInfoForwardsResponse, error) {
@@ -51,23 +52,48 @@ func (s *CoreGrpcServer) GetPeerPermissions(_ context.Context, r *core_grpc.GetP
 	}
 	if permission.ForwardAccess {
 		response.Grants = append(response.Grants, &core_grpc.PeerPermissionGrant{Capability: JettyNat.CapabilityForwardAccess})
+	} else {
+		for _, grant := range permission.ForwardGrants {
+			response.Grants = append(response.Grants, &core_grpc.PeerPermissionGrant{
+				Capability: JettyNat.CapabilityForwardAccess,
+				Network:    grant.Network,
+				Protocol:   grant.Protocol,
+				PortStart:  grant.PortStart,
+				PortEnd:    grant.PortEnd,
+			})
+		}
 	}
 	return response, nil
 }
 
 func (s *CoreGrpcServer) SetPeerPermission(_ context.Context, r *core_grpc.SetPeerPermissionRequest) (*core_grpc.BaseResponse, error) {
-	if r == nil || r.Network != "" || r.Protocol != "" || r.PortStart != 0 || r.PortEnd != 0 {
+	if r == nil {
 		return nil, status.Error(codes.InvalidArgument, "权限请求参数无效")
 	}
 	cfg := s.coreMgr.GetConfig()
 	switch r.GetCapability() {
 	case JettyNat.CapabilityTunJoin:
+		if r.Network != "" || r.Protocol != "" || r.PortStart != 0 || r.PortEnd != 0 {
+			return nil, status.Error(codes.InvalidArgument, "TUN 权限请求参数无效")
+		}
 		if err := cfg.SetTunPermission(r.PublicKey, !r.Remove); err != nil {
 			return nil, status.Error(codes.InvalidArgument, err.Error())
 		}
 	case JettyNat.CapabilityForwardAccess:
-		if err := cfg.SetForwardAccess(r.PublicKey, !r.Remove); err != nil {
-			return nil, status.Error(codes.InvalidArgument, err.Error())
+		network := strings.TrimSpace(r.Network)
+		protocol := strings.TrimSpace(r.Protocol)
+		if network == "" && protocol == "" && r.PortStart == 0 && r.PortEnd == 0 {
+			if err := cfg.SetForwardAccess(r.PublicKey, !r.Remove); err != nil {
+				return nil, status.Error(codes.InvalidArgument, err.Error())
+			}
+		} else {
+			grant, err := JettyNat.NormalizeForwardGrant(network, protocol, r.PortStart, r.PortEnd)
+			if err != nil {
+				return nil, status.Error(codes.InvalidArgument, err.Error())
+			}
+			if err := cfg.SetForwardGrant(r.PublicKey, grant, r.Remove); err != nil {
+				return nil, status.Error(codes.InvalidArgument, err.Error())
+			}
 		}
 	default:
 		return nil, status.Error(codes.InvalidArgument, "不支持的能力")

@@ -156,11 +156,17 @@
 ### 6.5 权限
 
 - `FR-18` 同 Key 自有设备：默认允许访问已发布服务、默认允许参与 TUN（保持现状）。
-- `FR-19` 跨 Key 好友设备：默认拒绝服务访问与 TUN；在设备详情“权限”中逐项开启：
-  - TUN 组网：`tun.join` 开关；
-  - 服务访问：支持按目标地址/网段、协议（TCP/UDP）、端口范围授权（沿用 proto 中 `PeerPermissionGrant` 字段语义）。
-- `FR-20` 全局转发目标黑名单仍是最高优先级的硬限制；逐设备授权不能绕过全局黑名单。
-- `FR-21` 权限变更立即生效：缩小权限时断开不符合新权限的现有转发/虚拟连接。
+- `FR-19` 同 Key 自有设备默认允许；跨 Key 好友/手动信任设备默认拒绝服务访问与 TUN；在设备详情“权限”中逐项开启：
+  - TUN 组网：`tun.join` 开关。
+  - 服务访问：支持“全部允许”与按目标地址/网段、协议（TCP/UDP）、端口范围授权（沿用 proto 中 `PeerPermissionGrant` 字段语义）。
+  - **服务访问语义（D2 实现）**：
+    - 全部允许：`forward.access` 全空字段表示访问全部已发布服务；同账号设备默认处于此状态，手动关闭后进入默认拒绝。
+    - 默认拒绝：手动信任/跨账号好友默认拒绝；同账号关闭“允许访问全部已发布服务”后也默认拒绝。
+    - 细规则：默认拒绝时，`ForwardGrants` 中任意一条匹配目标即允许（多条规则取并集/OR）；规则匹配 `Forward.Info.LAddr` 的 IP 与 `Forward.Info.Proto`（tcp/udp）。
+    - 字段：`Network` 为目标 IP 或 CIDR，空=任意地址；`Protocol` 为 tcp/udp，空=任意协议；`PortStart`/`PortEnd` 为 1–65535，`0/0`=任意端口，单端口规范化为 `PortStart=PortEnd`；每设备最多 64 条规则。
+    - 服务访问判定同时应用于消费端（`allowsForwardListen`）与发布端（`checkPublishedForward`/`allowsForwardDial`），两侧使用同一逐设备目标匹配逻辑。
+- `FR-20` 全局转发目标黑名单仍是最高优先级的硬限制；逐设备规则与“全部允许”都不能绕过；目标地址解析失败按拒绝处理并记录日志。
+- `FR-21` 权限变更立即生效：转发权限变化后调用 `EnforcePeerPermissions(key)`，停止该设备不再匹配现有规则的转发，不影响其他设备。
 
 ### 6.6 界面
 
@@ -342,19 +348,21 @@ MVP 可继续使用 JSON 文件 + 原子重命名，但建议直接使用 SQLite
 
 ### 9.5 权限管理
 
-- 设备详情 → 权限：
-  - TUN 组网开关（`tun.join`）；
-  - 服务访问授权：添加规则（目标地址/网段、协议、端口范围）；
-  - 默认状态：同 Key 自有设备 = 全部允许；跨 Key 好友 = 全部拒绝；
-  - 全局地址黑名单存在时，规则不能绕过。
+- 设备详情 → 权限（D2 已实现）：
+  - TUN 组网开关（`tun.join`）。
+  - 服务访问总开关“允许访问全部已发布服务”（`forward.access` 空条件）；关闭时保留已有细规则并进入默认拒绝。
+  - 总开关关闭时展示并按设备管理细规则：每条显示目标地址/CIDR 或“任意地址”、协议 TCP/UDP/任意、端口范围或“任意端口”、删除按钮；提供“添加规则”表单（目标地址/CIDR、协议、起止端口，仅填一个端口按单端口处理）。
+  - 客户端输入校验与核心一致；核心返回错误时显示错误且不伪造成功；修改后重新拉取权限列表刷新开关/规则。
+  - 默认状态：同 Key 自有设备 = 全部允许；跨 Key 好友/手动信任设备 = 全部拒绝；多条规则取并集，全局转发目标黑名单始终优先。
+  - 演示模式 `DemoGateway` 同步支持 `forward.access` 全量开关与规则列表。
 
 ---
 
 ## 10. 核心改动点
 
 1. **发起方本地信任**：客户端在“请求信任”时先调用 `TrustPeer`；同时核心 `verifyRemoteIdentity` 中的 `locallyRequested` 参数目前未实际使用，建议修正为本地主动发起的连接放行（仍需对方验证），避免发起方被本机审批阻塞。
-2. **逐设备服务访问权限**：当前 `permissions.go` 主要实现 `tun.join` 的拒绝开关，服务访问主要靠全局 `forward-blocked-addresses`。需实现按对端公钥的转发访问规则（地址/网段、协议、端口范围），默认策略区分“同账号自有设备”和“跨 Key 好友”。
-3. **权限即时生效**：修改权限后检查现有转发、虚拟连接，按新策略关闭不允许的连接。
+2. **逐设备服务访问权限（D2 已实现）**：`permissions.go` / `forward_permissions.go` 实现 `ForwardGrants`（地址/网段、协议、端口范围）、全量允许与默认拒绝策略，`peer-permissions.json` 持久化兼容旧字段；发布端与消费端使用同一匹配判定，`forward-blocked-addresses` 始终优先。
+3. **权限即时生效（转发部分已实现）**：修改转发权限后 `SetPeerPermission` 调用 `EnforcePeerPermissions(key)`，检查并停止不符合新规则的现有转发（只影响目标设备）；TUN 权限逻辑保持不变。
 4. **审批事件增强**：`ConnEvent.meta` 可补充好友来源/备注/请求类型，客户端弹窗据此区分“新的好友申请/信任请求/普通连接请求”。
 5. **核心无需感知激活 Key**：好友、分享码、离线请求均在激活服务与客户端完成；核心只处理白名单、连接与权限。
 
@@ -422,7 +430,8 @@ MVP 可继续使用 JSON 文件 + 原子重命名，但建议直接使用 SQLite
 - 激活客户端协议：`gullix-source/Gullix-core-main/account/client.go`
 - 客户端激活流程：`gullix-windows/lib/core/gateway_native.dart`
 - 核心身份验证与审批：`gullix-source/Gullix-core-main/jetty_nat/Auth.go`
-- 核心权限：`gullix-source/Gullix-core-main/jetty_nat/permissions.go`、`forward_access.go`
+- 核心权限：`gullix-source/Gullix-core-main/jetty_nat/permissions.go`、`forward_access.go`、`forward_permissions.go`；权限 RPC：`engine/desktop_rpc.go`
+- 客户端权限界面：`gullix-windows/lib/ui/peer_permissions.dart`、`lib/core/peer_permission_rules.dart`、`lib/core/gateway_demo.dart`
 - 客户端连接审批弹窗：`gullix-windows/lib/ui/connection_approval.dart`
 - 激活服务本地副本：`activation-server/server.js`
 - 现有安装说明：`docs/SELF_HOSTED_INSTALL.md`

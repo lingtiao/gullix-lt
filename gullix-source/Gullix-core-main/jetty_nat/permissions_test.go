@@ -124,7 +124,10 @@ func TestForwardRequestRequiresMatchingLocalAddress(t *testing.T) {
 func TestForwardBlockedAddressesApplyToPublishedTargetsAndPersist(t *testing.T) {
 	key := strings.Repeat("ab", 32)
 	configPath := filepath.Join(t.TempDir(), "core.ini")
-	cfg := &AppConfig{Whitelist: map[string]string{key: "trusted"}}
+	cfg := &AppConfig{
+		Whitelist:       map[string]string{key: "trusted"},
+		PeerPermissions: map[string]PeerPermission{key: {AllowForward: true}},
+	}
 	if err := cfg.loadForwardBlockedAddresses(configPath); err != nil {
 		t.Fatal(err)
 	}

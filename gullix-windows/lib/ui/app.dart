@@ -10,6 +10,7 @@ import '../core/account_service.dart';
 import '../core/controller.dart';
 import '../core/release.dart';
 import '../core/models.dart';
+import '../core/peer_permission_rules.dart';
 import 'desktop.dart';
 part 'pages.dart';
 part 'dialogs.dart';

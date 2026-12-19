@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'models.dart';
+import 'peer_permission_rules.dart';
 
 CoreGateway createGateway() => DemoGateway();
 
@@ -58,6 +59,8 @@ class DemoGateway implements CoreGateway {
   ];
   final Map<String, String> _trusted = {};
   final _tunDenied = <String>{};
+  final Map<String, bool> _forwardFull = {};
+  final Map<String, List<PeerPermission>> _forwardRules = {};
   final Map<String, String> _blocked = {};
   List<String> _forwardBlockedAddresses = [];
   @override
@@ -205,9 +208,20 @@ class DemoGateway implements CoreGateway {
       _devices.any((device) => device.key == key && device.online);
 
   @override
-  Future<List<PeerPermission>> peerPermissions(String key) async => [
-    if (_knowsPeer(key) && !_tunDenied.contains(key)) tunPeerPermission,
-  ];
+  Future<List<PeerPermission>> peerPermissions(String key) async {
+    if (!_knowsPeer(key)) return const [];
+    final result = <PeerPermission>[
+      if (!_tunDenied.contains(key)) tunPeerPermission,
+    ];
+    final fullDefault = accountPeers.containsKey(key);
+    final full = _forwardFull[key] ?? fullDefault;
+    if (full) {
+      result.add(forwardPeerPermission);
+    } else {
+      result.addAll(_forwardRules[key] ?? const <PeerPermission>[]);
+    }
+    return result;
+  }
 
   @override
   Future<void> setPeerPermission(
@@ -215,15 +229,56 @@ class DemoGateway implements CoreGateway {
     PeerPermission permission, {
     bool remove = false,
   }) async {
-    if (!_knowsPeer(key)) throw StateError('只有已准入设备可以设置 TUN 权限');
-    if (permission != tunPeerPermission) throw ArgumentError.value(permission);
-    if (remove) {
-      _tunDenied.add(key);
-      final index = _devices.indexWhere((device) => device.key == key);
-      if (index >= 0) _devices[index] = _withoutTun(_devices[index]);
-    } else {
-      _tunDenied.remove(key);
+    if (!_knowsPeer(key)) throw StateError('只有已准入设备可以设置权限');
+    if (permission.capability == 'tun.join') {
+      if (permission.network.isNotEmpty ||
+          permission.protocol.isNotEmpty ||
+          permission.portStart != 0 ||
+          permission.portEnd != 0) {
+        throw ArgumentError('TUN 权限不支持过滤条件');
+      }
+      if (remove) {
+        _tunDenied.add(key);
+        final index = _devices.indexWhere((device) => device.key == key);
+        if (index >= 0) _devices[index] = _withoutTun(_devices[index]);
+      } else {
+        _tunDenied.remove(key);
+      }
+      return;
     }
+    if (permission.capability != 'forward.access') {
+      throw ArgumentError('不支持的能力');
+    }
+    if (isWholeForwardPermission(permission)) {
+      _forwardFull[key] = !remove;
+      return;
+    }
+    final problem = forwardRuleProblem(
+      network: permission.network,
+      protocol: permission.protocol,
+      portStart: permission.portStart,
+      portEnd: permission.portEnd,
+    );
+    if (problem != null) throw ArgumentError('无效的转发规则');
+    final normalized = buildForwardRulePermission(
+      network: permission.network,
+      protocol: permission.protocol,
+      portStart: permission.portStart,
+      portEnd: permission.portEnd,
+    );
+    final rules = List<PeerPermission>.of(
+      _forwardRules[key] ?? const <PeerPermission>[],
+    );
+    if (remove) {
+      rules.removeWhere((rule) => sameForwardRule(rule, normalized));
+    } else {
+      if (rules.any((rule) => sameForwardRule(rule, normalized))) return;
+      if (rules.length >= maxForwardGrantsPerPeer) {
+        throw StateError('每台设备最多允许 $maxForwardGrantsPerPeer 条服务访问规则');
+      }
+      rules.add(normalized);
+    }
+    _forwardRules[key] = rules;
   }
 
   @override
