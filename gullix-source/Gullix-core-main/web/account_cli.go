@@ -236,14 +236,21 @@ func WriteAccountServiceURL(dataDir, raw string) error {
 		return err
 	}
 	path := accountServiceURLPath(dataDir)
+	envPath := filepath.Join(dataDir, "config", "gullix-core.env")
 	if normalized == "" {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return errors.New("清除账号服务地址文件失败")
+		}
+		if err := os.Remove(envPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return errors.New("清除核心环境文件失败")
 		}
 		return nil
 	}
 	if err := writePrivateFile(path, []byte(normalized+"\n")); err != nil {
 		return errors.New("保存账号服务地址失败")
+	}
+	if err := writePrivateFile(envPath, []byte("GULLIX_PORTAL_URL="+normalized+"\n")); err != nil {
+		return errors.New("保存核心环境文件失败")
 	}
 	return nil
 }

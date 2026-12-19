@@ -126,7 +126,8 @@ func main() {
 	coreBinary := web.ResolveExecutable("gullix-core", coreBinRaw)
 	initBinary := web.ResolveExecutable("gullix-init", initBinRaw)
 	coreClient := web.NewGRPCCore(dataDir, coreAddr)
-	lifecycle := web.NewCoreManager(dataDir, coreBinary, coreAddr, autoStart, coreClient)
+	bootService := web.NewSystemdManager()
+	lifecycle := web.NewCoreManager(dataDir, coreBinary, coreAddr, autoStart, coreClient, bootService)
 	accountCLI := web.NewInitCLI(initBinary, dataDir)
 	server, err := web.NewServer(web.Config{
 		DataDir:       dataDir,
@@ -138,6 +139,7 @@ func main() {
 		InitBinary:    initBinary,
 		CoreAddr:      coreAddr,
 		AutoStartCore: autoStart,
+		BootService:   bootService,
 	}, coreClient, lifecycle, accountCLI)
 	if err != nil {
 		log.Fatalf("gullix-web: %v", err)

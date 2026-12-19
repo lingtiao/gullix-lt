@@ -3,7 +3,7 @@ set -eu
 umask 077
 
 usage() {
-    printf 'Usage: sh install.sh [--prefix DIR] [--data-dir DIR] [--name NODE] [--service]\n'
+    printf 'Usage: sh install.sh [--prefix DIR] [--data-dir DIR] [--name NODE] [--service] [--web-listen ADDR]\n'
 }
 
 prefix=$HOME/.local
@@ -12,14 +12,16 @@ case "$data_home" in /*) ;; *) data_home=$HOME/.local/share ;; esac
 data=$data_home/gullix
 name=''
 service=false
+web_listen=127.0.0.1:8787
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --prefix|--data-dir|--name)
+        --prefix|--data-dir|--name|--web-listen)
             [ "$#" -ge 2 ] && [ -n "$2" ] || { usage >&2; exit 2; }
             case "$1" in
                 --prefix) prefix=$2 ;;
                 --data-dir) data=$2 ;;
                 --name) name=$2 ;;
+                --web-listen) web_listen=$2 ;;
             esac
             shift 2 ;;
         --service) service=true; shift ;;
@@ -32,7 +34,7 @@ case "$data" in /*) ;; *) data=$PWD/$data ;; esac
 
 newline='
 '
-case "$prefix$data" in
+case "$prefix$data$web_listen" in
     *"$newline"*) printf 'Installation paths cannot contain newlines.\n' >&2; exit 2 ;;
 esac
 
@@ -112,7 +114,9 @@ Description=Gullix network core
 After=network.target
 
 [Service]
+Type=simple
 ExecStart="$(systemd_arg "$bin/gullix-core")" --data-dir "$(systemd_arg "$data")" --no-pause
+EnvironmentFile=-$(systemd_arg "$data/config/gullix-core.env")
 Restart=on-failure
 RestartSec=3
 UMask=0077
@@ -142,7 +146,8 @@ After=network.target gullix-core.service
 Wants=gullix-core.service
 
 [Service]
-ExecStart="$(systemd_arg "$bin/gullix-web")" --data-dir "$(systemd_arg "$data")" --listen 127.0.0.1:8787
+Type=simple
+ExecStart="$(systemd_arg "$bin/gullix-web")" --data-dir "$(systemd_arg "$data")" --listen "$(systemd_arg "$web_listen")"
 Restart=on-failure
 RestartSec=3
 UMask=0077
@@ -156,9 +161,20 @@ EOF
     systemctl --user restart gullix-core.service
     systemctl --user enable gullix-web.service
     systemctl --user restart gullix-web.service
+    # User-level units need lingering to start at boot before a login session.
+    # Do not claim autostart at boot is complete without it.
+    linger_user=$(id -un)
+    linger_value=$(loginctl show-user "$linger_user" -p Linger 2>/dev/null || true)
+    case "$linger_value" in
+        *Linger=yes*) ;;
+        *)
+            if [ ! -e "/var/lib/systemd/linger/$linger_user" ]; then
+                printf 'Note: core/web user services are enabled, but boot-time autostart before login also needs lingering:\n  loginctl enable-linger %s\n' "$linger_user"
+            fi ;;
+    esac
 fi
 printf 'Gullix %s installed. Launch the TUI with:\n  "%s/gullix-tui" --data-dir "%s"\n' "$version" "$bin" "$data"
-printf 'Local web console (loopback): http://127.0.0.1:8787/\n'
+printf 'Local web console: http://%s/\n' "$web_listen"
 if [ -s "$data/config/web-admin-password" ]; then
     printf 'Web console admin password is stored in: %s (read locally; never share or commit it)\n' "$data/config/web-admin-password"
 fi

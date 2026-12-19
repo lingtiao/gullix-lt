@@ -118,9 +118,11 @@ func writeCoreError(w http.ResponseWriter, err error) {
 func lifecycleErrorStatus(err error) int {
 	msg := err.Error()
 	switch {
-	case strings.Contains(msg, "已被占用") || strings.Contains(msg, "正在启动"):
+	case strings.Contains(msg, "权限不足") || strings.Contains(msg, "权限不够"):
+		return http.StatusForbidden
+	case strings.Contains(msg, "已被占用") || strings.Contains(msg, "正在启动") || strings.Contains(msg, "未找到用户级 gullix-core.service"):
 		return http.StatusConflict
-	case strings.Contains(msg, "超时") || strings.Contains(msg, "启动失败") || strings.Contains(msg, "提前退出"):
+	case strings.Contains(msg, "超时") || strings.Contains(msg, "启动失败") || strings.Contains(msg, "提前退出") || strings.Contains(msg, "systemd"):
 		return http.StatusServiceUnavailable
 	default:
 		return http.StatusBadRequest
@@ -310,6 +312,8 @@ func (s *Server) handleAPIGet(w http.ResponseWriter, r *http.Request) bool {
 		s.handleServices(w, r)
 	case "/api/settings":
 		s.handleSettings(w, r)
+	case "/api/settings/core-autostart":
+		s.handleGetCoreAutostart(w, r)
 	case "/api/logs":
 		s.handleLogs(w, r)
 	case "/api/activity":
@@ -622,6 +626,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		},
 		"lighthouses":       lighthouses,
 		"accountActivated":  s.account != nil && s.account.Activated(),
+		"coreAutostart":     s.coreAutostartStatus(ctx),
 		"adminPasswordHint": "通过环境变量 GULLIX_WEB_PASSWORD 或数据目录 config/web-admin-password 配置",
 		"systemd": map[string]any{
 			"coreUnit":     "gullix-core.service",
@@ -773,6 +778,8 @@ func (s *Server) handleAPIPost(w http.ResponseWriter, r *http.Request) bool {
 		s.handleServiceStop(w, r)
 	case "/api/services/blocked-addresses":
 		s.handleBlockedAddresses(w, r)
+	case "/api/settings/core-autostart":
+		s.handleSetCoreAutostart(w, r)
 	case "/api/settings/tun":
 		s.handleSettingTun(w, r)
 	case "/api/settings/auto-connect":
@@ -1608,6 +1615,78 @@ func (s *Server) handleBlockedAddresses(w http.ResponseWriter, r *http.Request) 
 	}
 	s.record(r, "service.blocklist", "forward-blocked-addresses", "success", fmt.Sprintf("%d rules", len(addresses)))
 	apiOK(w, map[string]any{"success": true, "message": "转发目标黑名单已更新"})
+}
+
+func (s *Server) handleGetCoreAutostart(w http.ResponseWriter, r *http.Request) {
+	status := s.coreAutostartStatus(r.Context())
+	apiOK(w, map[string]any{"coreAutostart": status})
+}
+
+func (s *Server) handleSetCoreAutostart(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := decodeJSONBody(w, r, &body, 16<<10); err != nil {
+		apiError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if body.Enabled == nil {
+		apiError(w, http.StatusBadRequest, "缺少 enabled 字段")
+		return
+	}
+	if s.boot == nil || !s.boot.Supported() {
+		apiError(w, http.StatusBadRequest, ErrUnsupported.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	state, err := s.boot.UnitState(ctx)
+	if err != nil {
+		if errors.Is(err, ErrUnitMissing) {
+			apiError(w, http.StatusConflict, "未找到用户级 gullix-core.service；请先运行 install.sh --service 创建用户服务")
+			return
+		}
+		s.record(r, "settings.core-autostart", CoreServiceName, "failed", err.Error())
+		apiError(w, bootErrorStatus(err), err.Error())
+		return
+	}
+	if !state.Exists {
+		apiError(w, http.StatusConflict, "未找到用户级 gullix-core.service；请先运行 install.sh --service 创建用户服务")
+		return
+	}
+	enabled := *body.Enabled
+	message := ""
+	if enabled {
+		if err := s.boot.EnableUnit(ctx); err != nil {
+			s.record(r, "settings.core-autostart", CoreServiceName, "failed", err.Error())
+			apiError(w, bootErrorStatus(err), "启用核心开机自启失败: "+err.Error())
+			return
+		}
+		if err := s.boot.StartUnit(ctx); err != nil {
+			s.record(r, "settings.core-autostart", CoreServiceName, "partial", "enabled but start failed")
+			apiError(w, bootErrorStatus(err), "已启用核心开机自启，但启动 gullix-core.service 失败: "+err.Error()+"；请检查 systemctl --user status gullix-core.service")
+			return
+		}
+		message = "已启用核心开机自启并启动 gullix-core.service"
+	} else {
+		if err := s.boot.DisableUnit(ctx); err != nil {
+			s.record(r, "settings.core-autostart", CoreServiceName, "failed", err.Error())
+			apiError(w, bootErrorStatus(err), "关闭核心开机自启失败: "+err.Error())
+			return
+		}
+		message = "已取消核心开机自启；当前运行中的核心未被停止，如需停止请使用“停止核心”按钮"
+	}
+	status := s.coreAutostartStatus(ctx)
+	if status.Warning != "" {
+		message = message + "；注意：" + status.Warning
+	}
+	s.record(r, "settings.core-autostart", CoreServiceName, "success", fmt.Sprintf("enabled=%v", enabled))
+	apiOK(w, map[string]any{
+		"enabled":       enabled,
+		"message":       message,
+		"warning":       status.Warning,
+		"coreAutostart": status,
+	})
 }
 
 func (s *Server) handleSettingTun(w http.ResponseWriter, r *http.Request) {

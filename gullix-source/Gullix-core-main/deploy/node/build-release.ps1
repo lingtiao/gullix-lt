@@ -84,6 +84,7 @@ try {
     } else {
       Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install.sh') -Destination $stage -Force
       Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'gullix-web.service') -Destination $stage -Force
+      Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'gullix-core.service') -Destination $stage -Force
       if ($arch -eq 'armv7') {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install-v3s.sh'), (Join-Path $PSScriptRoot 'S95gullix') -Destination $stage -Force
       }

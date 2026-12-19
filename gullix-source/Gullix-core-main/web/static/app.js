@@ -926,6 +926,37 @@
 
   // ---------------- settings ----------------
 
+  function coreAutostartPanelHtml(data) {
+    var a = data.coreAutostart || {};
+    if (!a.supported) {
+      return '<div class="panel"><div class="panel-head"><h3>核心开机自启（systemd 用户服务）</h3>' + badge('仅 Linux 支持', 'warn') + '</div>' +
+        '<p class="note">' + esc(a.error || '核心开机自启仅支持 Linux') + '</p></div>';
+    }
+    var unitBadge = a.unitExists ? badge('已安装 gullix-core.service', 'ok') : badge('未安装 gullix-core.service', 'bad');
+    var enabledBadge = a.enabled ? badge('开机自启已启用', 'ok') : badge('开机自启未启用', '');
+    var stateText = a.activeState || 'unknown';
+    var stateClass = stateText === 'active' ? 'ok' : (stateText === 'activating' ? 'warn' : (stateText === 'failed' ? 'bad' : ''));
+    var lingerBadge = !a.lingerKnown ? badge('linger 状态未知', 'warn') : (a.lingerEnabled ? badge('linger 已启用', 'ok') : badge('linger 未启用', 'warn'));
+    var managed = a.systemdManaged ? '由 systemd 管理' : (a.managedByWeb ? '由 Web 独立启动' : (a.coreReachable ? '外部/已附加' : '未运行'));
+    var actionBtn = a.enabled
+      ? '<button type="button" class="ghost" data-action="settings-core-autostart-off">关闭核心开机自启</button>'
+      : '<button type="button" data-action="settings-core-autostart-on">开启核心开机自启</button>';
+    var warningHtml = a.warning ? '<div class="banner">' + esc(a.warning) + '</div>' : '';
+    return '<div class="panel"><div class="panel-head"><h3>核心开机自启（systemd 用户服务）</h3><div class="btn-row">' + unitBadge + enabledBadge + '</div></div>' +
+      warningHtml +
+      '<div class="kv">' +
+      '<div class="k">用户服务</div><div class="v"><code>' + esc(a.unitName || 'gullix-core.service') + '</code>' + (a.unitExists ? '' : '（未找到）') + '</div>' +
+      '<div class="k">开机自启</div><div class="v">' + (a.enabled ? '已启用（enabled）' : '未启用（disabled）') + ' · 单元文件状态 <span class="mono">' + esc(a.unitFileState || '—') + '</span></div>' +
+      '<div class="k">当前单元状态</div><div class="v">' + badge(stateText, stateClass) + (a.subState ? ' <span class="muted small">' + esc(a.subState) + '</span>' : '') + (a.mainPid ? ' · MainPID ' + esc(a.mainPid) : '') + '</div>' +
+      '<div class="k">托管 / 附加</div><div class="v">' + esc(managed) + ' · 核心控制接口 ' + badge(a.coreReachable ? '可连接' : '不可连接', a.coreReachable ? 'ok' : 'bad') + '</div>' +
+      '<div class="k">linger</div><div class="v">' + lingerBadge + ' <span class="muted small">用户 ' + esc(a.lingerUser || '—') + '；未登录时开机自启需要 linger</span></div>' +
+      '</div>' +
+      '<div class="sep"></div>' +
+      '<div class="btn-row">' + actionBtn + '<span class="muted small">开启会 enable 并启动 gullix-core.service；关闭仅取消开机自启，不停止当前核心；停止当前核心请使用概览页“停止核心”。</span></div>' +
+      '<p class="note">开启后，用户登录/系统启动（需 <code>loginctl enable-linger ' + esc(a.lingerUser || '$USER') + '</code>）时由 systemd 启动 <code>gullix-core.service</code>。Web 启动时若检测到核心已运行或 systemd 正在启动，会等待并附加，不会启动第二个核心；停止/重启核心时若 unit 由 systemd 托管，优先通过 <code>systemctl --user</code> 操作。</p>' +
+      '</div>';
+  }
+
   function renderSettings(data) {
     var page = $('settingsPage');
     if (!page) return;
@@ -936,6 +967,7 @@
         '<td class="actions"><button type="button" class="danger small" data-action="settings-remove-lighthouse" data-key="' + esc(lh.publicKey || '') + '">移除</button></td></tr>';
     }).join('');
     page.innerHTML =
+      coreAutostartPanelHtml(data) +
       '<div class="panel"><div class="panel-head"><h3>核心与连接设置</h3>' + badge(data.coreReachable ? '核心在线' : '核心离线', data.coreReachable ? 'ok' : 'bad') + '</div>' +
       '<div class="switch-row"><div><div class="title">TUN 组网开关</div><div class="desc">通过核心 UpdateConfig 修改 TUN 开关；实际建立 TUN 网卡可能需要以有权限的用户运行核心。</div></div>' +
       '<div class="btn-row"><input type="checkbox" id="settingTun"' + (data.tunOn ? ' checked' : '') + (!data.coreReachable ? ' disabled' : '') + '><button type="button" class="secondary small" data-action="settings-save-tun"' + (!data.coreReachable ? ' disabled' : '') + '>保存 TUN</button></div></div>' +
@@ -943,7 +975,7 @@
       '<div class="btn-row"><input type="checkbox" id="settingAutoConnect"' + (data.autoConnectSameAccount ? ' checked' : '') + '><button type="button" class="secondary small" data-action="settings-save-auto-connect">保存自动连接</button></div></div>' +
       '</div>' +
       '<div class="panel"><div class="panel-head"><h3>账号服务地址</h3></div>' +
-      '<p class="note">同步到数据目录 <code>config/account-service-url</code>，并注入 <code>gullix-init</code> 与之后由 Web 启动的核心进程的 <code>GULLIX_PORTAL_URL</code> 环境变量。仅支持 HTTPS；HTTP 仅允许本机回环开发地址。</p>' +
+      '<p class="note">同步到数据目录 <code>config/account-service-url</code> 与 <code>config/gullix-core.env</code>（systemd 生成的 <code>gullix-core.service</code> 可通过 EnvironmentFile 读取），并注入 <code>gullix-init</code> 与之后由 Web 启动的核心进程的 <code>GULLIX_PORTAL_URL</code> 环境变量。仅支持 HTTPS；HTTP 仅允许本机回环开发地址。</p>' +
       '<div class="form-inline"><div><label for="settingAccountURL">自定义账号服务地址（留空恢复默认/环境变量）</label><input id="settingAccountURL" value="' + esc(accountUrl.custom || '') + '" placeholder="https://portal.example.com"></div>' +
       '<button type="button" data-action="settings-save-account-url">保存地址</button><button type="button" class="ghost" data-action="settings-clear-account-url">清除自定义</button></div>' +
       '<p class="note">当前生效地址：<span class="mono">' + esc(accountUrl.effective || '—') + '</span>；已运行的核心需要重启核心后才会使用新的账号服务地址。</p></div>' +
@@ -1192,6 +1224,19 @@
         toast('已停止转发映射');
         await loadServices();
         return;
+      case 'settings-core-autostart-on': {
+        var onResp = await api('/api/settings/core-autostart', { method: 'POST', body: { enabled: true } });
+        toast((onResp && onResp.message) || '已启用核心开机自启');
+        await loadSettings();
+        return;
+      }
+      case 'settings-core-autostart-off': {
+        if (!requireConfirm('确定取消核心开机自启？当前运行中的核心不会被停止；如需停止请使用概览页“停止核心”。')) return;
+        var offResp = await api('/api/settings/core-autostart', { method: 'POST', body: { enabled: false } });
+        toast((offResp && offResp.message) || '已取消核心开机自启');
+        await loadSettings();
+        return;
+      }
       case 'settings-save-tun': {
         var tunInput = $('settingTun');
         if (!tunInput) return;

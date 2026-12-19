@@ -26,6 +26,7 @@ type Config struct {
 	InitBinary    string
 	CoreAddr      string
 	AutoStartCore bool
+	BootService   BootService
 }
 
 // FileConfig is the optional JSON configuration at <data-dir>/config/gullix-web.json.

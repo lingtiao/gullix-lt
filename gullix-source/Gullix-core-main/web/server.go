@@ -35,6 +35,7 @@ type Server struct {
 	cfg            Config
 	core           CoreClient
 	lifecycle      CoreLifecycle
+	boot           BootService
 	account        AccountRunner
 	passwordHash   [32]byte
 	sessions       *sessionStore
@@ -76,10 +77,14 @@ func NewServer(cfg Config, core CoreClient, lifecycle CoreLifecycle, account Acc
 	if core == nil || lifecycle == nil {
 		return nil, errors.New("核心客户端与生命周期管理器不能为空")
 	}
+	if cfg.BootService == nil {
+		cfg.BootService = NewSystemdManager()
+	}
 	s := &Server{
 		cfg:          cfg,
 		core:         core,
 		lifecycle:    lifecycle,
+		boot:         cfg.BootService,
 		account:      account,
 		passwordHash: hash,
 		sessions:     newSessionStore(12 * time.Hour),

@@ -1,0 +1,16 @@
+[Unit]
+Description=Gullix network core
+After=network.target
+
+[Service]
+Type=simple
+# Adjust paths if installed with a custom --prefix or --data-dir; install.sh
+# generates a unit with the actual quoted paths automatically.
+ExecStart=%h/.local/bin/gullix-core --data-dir %h/.local/share/gullix --no-pause
+EnvironmentFile=-%h/.local/share/gullix/config/gullix-core.env
+Restart=on-failure
+RestartSec=3
+UMask=0077
+
+[Install]
+WantedBy=default.target

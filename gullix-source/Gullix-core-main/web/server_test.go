@@ -231,12 +231,17 @@ func writeTestCoreIni(t *testing.T, dir string) {
 
 func newTestServer(t *testing.T, core *fakeCore, lifecycle *fakeLifecycle, account *fakeAccount) (*Server, string) {
 	t.Helper()
+	return newTestServerWithBoot(t, core, lifecycle, account, newFakeBootService())
+}
+
+func newTestServerWithBoot(t *testing.T, core *fakeCore, lifecycle *fakeLifecycle, account *fakeAccount, boot BootService) (*Server, string) {
+	t.Helper()
 	dir := t.TempDir()
 	writeTestCoreIni(t, dir)
 	server, err := NewServer(Config{
 		DataDir: dir, Listen: "127.0.0.1:8787", Password: testPassword,
 		PasswordFile:  filepath.Join(dir, "config", "web-admin-password"),
-		AutoStartCore: true,
+		AutoStartCore: true, BootService: boot,
 	}, core, lifecycle, account)
 	if err != nil {
 		t.Fatal(err)
