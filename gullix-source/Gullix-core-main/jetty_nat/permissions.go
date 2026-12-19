@@ -20,12 +20,12 @@ const (
 )
 
 type PeerPermission struct {
-	TunJoin           bool `json:"-"`
-	ForwardAccess     bool `json:"-"`
-	DenyAccountTUN    bool `json:"deny_account_tun,omitempty"`
+	TunJoin            bool `json:"-"`
+	ForwardAccess      bool `json:"-"`
+	DenyAccountTUN     bool `json:"deny_account_tun,omitempty"`
 	DenyAccountForward bool `json:"deny_account_forward,omitempty"`
-	AllowTun          bool `json:"allow_tun,omitempty"`
-	AllowForward      bool `json:"allow_forward,omitempty"`
+	AllowTun           bool `json:"allow_tun,omitempty"`
+	AllowForward       bool `json:"allow_forward,omitempty"`
 }
 
 func LoadPeerPermissions(path string) (map[string]PeerPermission, error) {
