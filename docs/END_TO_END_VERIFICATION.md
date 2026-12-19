@@ -161,4 +161,86 @@ node test.js
 - **分享码过期**：已自动验证一次性使用与主动撤销；60 秒最短过期策略未等待实际过期时间验证。
 - **拉黑/拒绝 5 分钟/接受一次等分支**：不在本轮必测清单内；由既有单元/集成测试覆盖，本轮 E2E 未逐项真实触发。
 - **真实系统重启/登录注销、GUI 人工点击**：未重启 BHF-b，未做桌面 GUI 人工操作；Web/HTTP API 作为控制端完成自动验证。
-- **生产 state 历史记录**：保留的 revoked 设备/Key、新增账号/好友关系与审计记录属真实线上测试的不可逆审计痕迹；不手工删除或改写。
+- **生产 state 历史记录**：P2 结束时保留了 revoked 设备/Key、新增账号/好友关系与审计记录；P3 已通过新增管理清理 API 清除测试残留（见第 8 节），未手工编辑 state.json。
+
+---
+
+## 8. P3 收尾：管理端清理、严格 Key 模式与可信代理限流（2026-12-19）
+
+### 8.1 部署与备份
+
+- 部署前备份目录：`/opt/gullix-activation-backup-p3-20261219-185142`（目录 700，含部署前 `state.json`、`server.js`、`admin.html`、`admin-token`；`admin-token` 内容与部署后一致、未改动，未打印）。
+- 新代码部署到 `/opt/gullix-activation/server.js`（74,204 字节）与 `admin.html`（33,160 字节），属主 `gullix-activation:gullix-activation`、权限 644。
+- 新增 systemd drop-in `/etc/systemd/system/gullix-activation.service.d/10-p3.conf`：
+  - `GULLIX_ACTIVATION_ALLOW_UNREGISTERED_KEYS=0`（严格模式，默认）
+  - `GULLIX_TRUST_PROXY=1`
+  - `GULLIX_TRUSTED_PROXIES=127.0.0.1,::1`
+- 仅重启 `gullix-activation` 一次；未修改 Nginx 站点配置（现有 active.lt12138.top 站点已设置 `X-Real-IP $remote_addr` 与 `X-Forwarded-For $proxy_add_x_forwarded_for`），未重启 BHF-b 主机或灯塔，未改 admin-token。
+
+### 8.2 新增管理端清理/安全能力
+
+- 管理清理 API（均需 Bearer 管理令牌，返回最新 `overview`，操作写审计）：
+  - `POST /api/admin/devices/delete`（`{id}` / `{publicKeyHash}` / `{publicKey}` / `{publicKeyPrefix}` 或 `{allRevoked:true}`）：删除已撤销设备记录；含 active 记录的单目标 409，批量跳过混合 active 组并返回 `skippedActive`。
+  - `POST /api/admin/keys/delete`（`{hash}` / `{id}` / `{keyHash}` 或 `{allRevoked:true}`）：删除已撤销 Key；active 或关联 active 设备 409；已删除 Key 不会被后续保存复活。
+  - `POST /api/admin/friends/delete`（`{friendId}`）：删除好友关系，双方好友/设备列表即时移除。
+  - `POST /api/admin/friend-requests/delete`（`{requestId}` 或 `{allResolved:true}`）：删除已处理/过期/拒绝申请，pending 单删 409、批量跳过。
+  - `GET /api/admin/trust-requests` 与 `POST /api/admin/trust-requests/delete`（`{requestId}` 或 `{allFinished:true}`）：列出/删除已结束信任请求，pending 单删 409、批量跳过；列表仅含设备公钥前缀。
+  - `POST /api/admin/shares/delete`（`{shareId}` 或 `{allInactive:true}`）：删除已撤销/已过期分享码，仍有效单删 409、批量跳过。
+  - `POST /api/admin/audit/trim`（`{keep:1..500}`）：显式裁剪最近 N 条审计（含本次 `audit.trim`），默认不自动清理；非法范围 400。
+  - `GET /api/admin/friends` 补充 `friendId`/`requestId` 别名；`GET /api/admin/overview` 增加 `strictKeys`、`allowUnregisteredKeys`、`trustProxy`、`trustedProxyCount`。
+- `admin.html` 增加对应危险操作按钮/行内删除按钮（均带确认对话框）、信任请求列表、审计裁剪表单与严格模式/可信代理状态展示；不嵌入管理令牌或明文 Key。
+
+### 8.3 生产 P2/D1 残留清理结果（全部经管理 API，未手改 state.json）
+
+清理前：`activeDevices=2`、`revokedDevices=11`、`totalDevices=13`、`accounts=10`、`activeKeys=4`、`revokedKeys=6`、`friendships=4`、`pendingFriendRequests=0`、`pendingTrustRequests=0`、`totalShareCodes=2（均 revoked）`、`auditEntries=19`。
+
+通过新 API 清理：
+- 已撤销设备：批量删除 9 个公钥哈希组、11 条设备记录（`deletedDevices=9, deletedRecords=11, skippedActive=0`）。
+- 已撤销 Key：批量删除 6 条（A/B/C/D/Windows/原型测试 Key）。
+- 测试好友关系：删除 3 条（`a543c43b77226b096f6e633f`、`6cdb107dc1826f846e9503cf`、`3d1c8943c694f4496f49042a`）；保留原有 `c73380eb12dd3f025c42384a`。
+- 测试好友申请：删除 2 条已接受记录（`179c8526cfd0a881753c024a`、`6b89932c9a88f84b62cefdd1`）；保留原有已接受记录 `c96096d0b8cae34316ead0fe`。
+- 测试信任请求：删除 2 条已接受记录（`f5399def804fa4c1be42cda4`、`e53719809c2e313e3a7d0caf`）；无 pending。
+- 已撤销分享码：删除 2 条（`7612c6579c6d353fd74fb922`、`4fa9e56a13116a8286679ec4`）。
+
+清理后最终状态：
+- `activeDevices=2`（BHF、LT）、`revokedDevices=0`、`totalDevices=2`
+- `accounts=2`
+- `activeKeys=4`（`GX1-28be221e`、`GX1-9628305e`、`GX1-46ffed28`、`GX1-e61bc017`）、`revokedKeys=0`、`totalKeys=4`
+- `friendships=1`（原有关系）、原好友申请 1 条保留；`pendingFriendRequests=0`、`pendingTrustRequests=0`
+- `activeShareCodes=0`、`revokedShareCodes=0`、`totalShareCodes=0`、`blocks=0`
+- 清理操作后 `auditEntries=30`（保留审计，包含 `device.delete`、`key.delete`、`friend.delete`、`friend_request.delete`、`trust_request.delete`、`share.delete` 动作）；后续 HTTPS 管理员登录验证后为 31 条；未在 production 调用审计裁剪。
+- 原 BHF 设备（Windows 真实数据）清理前后 `gullix-init --account check`（`GULLIX_PORTAL_URL=https://active.lt12138.top`）均 **exit 0**：name `BHF`、username `self-e61bc017`、公钥前缀 `ccfd0ccabbee`、激活时间显示 `12/18/2026 07:36:45` 一致；真实客户端未受影响。
+- 原 4 把 active Key 保持 active；管理后台可查看且不含明文 Key/token（页面与 API 检查通过）。
+
+### 8.4 严格 Key 模式与可信代理限流的生产验证
+
+- **严格模式**：使用随机生成、未登记的 `GX1-...` Key 对生产服务执行 challenge（200，语法检查）→ activate（**403**，错误 `该激活 Key 未在管理员后台登记，无法激活`）；管理 API 确认 `state.keys` 未新增该 Key 哈希、设备数未变、总览保持 `activeDevices=2/activeKeys=4/revokedDevices=0/revokedKeys=0`。既有 4 把 active Key 继续有效；管理员新建 Key 立即可用（自动化测试覆盖）；已吊销 Key 与解绑后重新激活语义由测试覆盖。
+- **可信代理限流**：直接向生产 127.0.0.1:8788（受信回环代理）发送真实请求：
+  - 携带 `X-Real-IP: 203.0.113.10` + `X-Forwarded-For: 198.51.100.1, 203.0.113.20`：前 300 次返回 400，第 301 次返回 **429**。
+  - 改带 `X-Real-IP: 203.0.113.20`（相同 XFF 末跳交换）：仍返回 400，证明优先使用 `X-Real-IP` 且不同客户端桶独立。
+  - 仅带 `X-Forwarded-For`，变化伪造前置跳、固定末跳 `203.0.113.30`：同样 300 次后 429（前置伪造不能绕过）；更换末跳 `203.0.113.31` 返回 400。
+  - 经真实 HTTPS/Nginx 执行一次 `/api/admin/login` 返回 200，最新 `admin.login` 审计 `ip` 非回环地址（未为 127.0.0.1/::1），证明 Nginx 代理头链路生效。
+- 管理页 `GET /admin/` 200，包含新增清理按钮文案，不含管理令牌或完整 `GX1-` Key。
+
+### 8.5 自动化测试（P3）
+
+在本地 `activation-server` 运行：
+```sh
+node --check server.js
+node --check test.js
+node test.js
+```
+结果：`ALL TESTS PASSED`。新增/更新覆盖：
+- 清理 API：Bearer 认证（未认证 401）、设备/Key 单删与批量删除、active/混合组 409、缺失 404、批量幂等 200、Key 删除不复活、好友关系删除与双方列表更新、好友申请 pending 409/已处理删除、信任请求列表仅前缀、pending 409/已结束删除、分享码 active 409/已撤销与过期删除、审计裁剪 keep 1..500 与操作审计、所有删除动作审计且不含完整公钥/Key/token/分享码。
+- 严格 Key 模式：既有 active 登记 Key、管理员新建 Key、未登记 403 且不写 state、已吊销 403、解绑后重新激活仍强制登记、兼容开关 `GULLIX_ACTIVATION_ALLOW_UNREGISTERED_KEYS=1`。
+- 可信代理：未启用时伪造 X-Real-IP/XFF 无效；启用且回环可信时按 X-Real-IP/ XFF 最后一跳分别限速、不同客户端互不影响、前置伪造不绕过、X-Real-IP 优先、token/publicKey 优先级不变、审计记录解析后 IP、非可信代理头被忽略。
+- 原有激活/好友/分享/信任/解绑/管理/迁移/限流测试全部通过（主测试通过显式兼容开关保持旧随机 Key 流程，并保留严格模式独立测试）。
+
+部署后服务健康：`gullix-activation` active（MainPID 28218，ActiveEnterTimestamp `2026-12-19 18:51:55 CST`），127.0.0.1:8788 由 node 28218 监听；`nginx` active；`admin-token` 大小/mtime 与备份哈希不变；部署前文件备份保留于上述备份目录；无临时测试进程/端口。
+
+### 8.6 P3 已知限制
+
+- **Nginx 前置 Cloudflare**：当前 active 站点只设置 `X-Real-IP $remote_addr` 与 `X-Forwarded-For $proxy_add_x_forwarded_for`，未配置 Nginx `real_ip_header`。若 active.lt12138.top 经 Cloudflare 代理，Nginx 看到的 `$remote_addr` 是 Cloudflare 回源地址，本服务据此做 IP 桶时是“按 Cloudflare 回源段限流”而非终端客户端 IP；若需按终端客户端限流，应在 Nginx 配置 Cloudflare 可信段与 `real_ip_header CF-Connecting-IP`（本轮按要求未改 Nginx 站点）。
+- **严格模式 challenge 行为**：`/api/device/challenge` 仍只校验 Key 格式并返回 200，以保证客户端既有流程；真正的登记/吊销校验在 activate 返回 403，且不会产生任何 state 写入。
+- **审计不自动清空**：P3 生产清理保留全部审计（31 条）；`audit/trim` 仅在自动化测试中使用，未在 production 执行裁剪。
+- **TUN、真实系统重启、跨平台配对等**：同第 7 节，P3 未涉及。

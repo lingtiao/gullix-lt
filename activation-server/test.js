@@ -86,12 +86,33 @@ async function postToBase(base, pathname, body) {
   return { status: res.status, text, json };
 }
 
-async function adminFetch(pathname, options = {}) {
+async function adminRequest(base, token, pathname, options = {}) {
   const headers = {};
-  const token = options.token === undefined ? ADMIN_TOKEN : options.token;
   if (token) headers.Authorization = 'Bearer ' + token;
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
-  const res = await fetch(BASE + pathname, {
+  const res = await fetch(base + pathname, {
+    method: options.method || 'GET',
+    headers,
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+  });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch (_) {
+    /* ignore */
+  }
+  return { status: res.status, headers: res.headers, text, json };
+}
+
+async function adminFetch(pathname, options = {}) {
+  return adminRequest(BASE, options.token === undefined ? ADMIN_TOKEN : options.token, pathname, options);
+}
+
+async function requestAt(base, pathname, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+  const res = await fetch(base + pathname, {
     method: options.method || 'GET',
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
@@ -159,6 +180,49 @@ async function call(device, token, pathname, extra = {}) {
   return post(pathname, { ...(await proof(device, token)), ...extra });
 }
 
+async function proofAt(base, device, token) {
+  const r = await postToBase(base, '/api/device/challenge', { token, publicKey: device.pubHex });
+  assert.strictEqual(r.status, 200, JSON.stringify(r));
+  return {
+    token,
+    publicKey: device.pubHex,
+    challengeId: r.json.challengeId,
+    signature: sign(device, r.json.challenge),
+  };
+}
+
+async function callAt(base, device, token, pathname, extra = {}) {
+  return postToBase(base, pathname, { ...(await proofAt(base, device, token)), ...extra });
+}
+
+async function activateAt(base, key, device, name) {
+  let r = await postToBase(base, '/api/device/challenge', { key, publicKey: device.pubHex });
+  assert.strictEqual(r.status, 200, JSON.stringify(r));
+  r = await postToBase(base, '/api/device/' + 'activate', {
+    key,
+    publicKey: device.pubHex,
+    name,
+    challengeId: r.json.challengeId,
+    signature: sign(device, r.json.challenge),
+  });
+  return r;
+}
+
+function emptyState(extra = {}) {
+  return {
+    schemaVersion: 2,
+    devices: {},
+    keys: {},
+    friendRequests: [],
+    friendships: [],
+    shareCodes: {},
+    trustRequests: [],
+    blocks: [],
+    audit: [],
+    ...extra,
+  };
+}
+
 async function waitForServer() {
   await waitForBase(BASE);
 }
@@ -168,6 +232,8 @@ async function main() {
     GULLIX_ADMIN_TOKEN: ADMIN_TOKEN,
     GULLIX_PUBLIC_RATE_LIMIT: '100',
     GULLIX_ADMIN_FAIL_LIMIT: '20',
+    // Existing protocol tests intentionally exercise legacy unregistered-key compatibility.
+    GULLIX_ACTIVATION_ALLOW_UNREGISTERED_KEYS: '1',
   });
   try {
     await waitForServer();
@@ -581,6 +647,9 @@ async function main() {
     }
     assert.ok(publicRateLimited, 'public endpoints should be rate limited');
 
+    await testStrictActivationKeys();
+    await testAdminCleanupAPIs();
+    await testTrustProxyRateLimits();
     await testLegacyMigration();
     await testMissingAdminToken();
 
@@ -588,6 +657,623 @@ async function main() {
   } finally {
     await stopChild(child);
     try { fs.unlinkSync(STATE); } catch (_) { /* ignore */ }
+  }
+}
+
+async function testStrictActivationKeys() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gullix-strict-key-'));
+  const statePath = path.join(dir, 'state.json');
+  const port = 18791;
+  const base = 'http://127.0.0.1:' + port;
+  const adminToken = crypto.randomBytes(32).toString('hex');
+  const hash = (value) => crypto.createHash('sha256').update(value).digest('hex');
+  const now = new Date().toISOString();
+  const oldKey = randomKey();
+  const revokedKey = randomKey();
+  const unregisteredKey = randomKey();
+  fs.writeFileSync(statePath, JSON.stringify(emptyState({
+    keys: {
+      [hash(oldKey)]: { hash: hash(oldKey), prefix: oldKey.slice(0, 12), label: 'pre-existing', status: 'active', createdAt: now, revokedAt: null },
+      [hash(revokedKey)]: { hash: hash(revokedKey), prefix: revokedKey.slice(0, 12), label: 'revoked', status: 'revoked', createdAt: now, revokedAt: now },
+    },
+  }), null, 2), { mode: 0o600 });
+  let child = null;
+  try {
+    child = spawnTestServer(port, statePath, {
+      GULLIX_ADMIN_TOKEN: adminToken,
+      GULLIX_ACTIVATION_ALLOW_UNREGISTERED_KEYS: '0',
+    });
+    await waitForBase(base);
+    let ar = await adminRequest(base, adminToken, '/api/admin/overview');
+    assert.strictEqual(ar.status, 200, ar.text);
+    assert.strictEqual(ar.json.strictKeys, true, JSON.stringify(ar.json));
+    assert.strictEqual(ar.json.allowUnregisteredKeys, false);
+    assert.strictEqual(ar.json.trustProxy, false);
+
+    // Existing active key from state.keys remains usable in strict mode.
+    const dOld = makeDevice();
+    let act = await activateAt(base, oldKey, dOld, 'StrictOld');
+    assert.strictEqual(act.status, 200, act.text);
+    let tokenOld = act.json.token;
+
+    // Admin-created key is immediately usable.
+    ar = await adminRequest(base, adminToken, '/api/admin/keys', { method: 'POST', body: { label: 'Strict Admin' } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    const adminKey = ar.json.key;
+    const adminHash = ar.json.record.hash;
+    const dAdmin = makeDevice();
+    act = await activateAt(base, adminKey, dAdmin, 'StrictAdminDev');
+    assert.strictEqual(act.status, 200, act.text);
+
+    // Unregistered key must be rejected and must not be auto-registered.
+    const dUn = makeDevice();
+    let ch = await postToBase(base, '/api/device/challenge', { key: unregisteredKey, publicKey: dUn.pubHex });
+    assert.strictEqual(ch.status, 200, JSON.stringify(ch));
+    act = await postToBase(base, '/api/device/' + 'activate', {
+      key: unregisteredKey,
+      publicKey: dUn.pubHex,
+      name: 'Unregistered',
+      challengeId: ch.json.challengeId,
+      signature: sign(dUn, ch.json.challenge),
+    });
+    assert.strictEqual(act.status, 403, act.text);
+    assert.ok(String(act.json.error || '').includes('未在管理员后台登记'), act.text);
+    let persisted = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    assert.ok(!persisted.keys[hash(unregisteredKey)], 'unregistered key must not be auto-registered');
+    assert.ok(!Object.values(persisted.devices).some((d) => d.publicKey === dUn.pubHex));
+
+    // Revoked key must be rejected.
+    const dRev = makeDevice();
+    ch = await postToBase(base, '/api/device/challenge', { key: revokedKey, publicKey: dRev.pubHex });
+    assert.strictEqual(ch.status, 200, JSON.stringify(ch));
+    act = await postToBase(base, '/api/device/' + 'activate', {
+      key: revokedKey,
+      publicKey: dRev.pubHex,
+      name: 'Revoked',
+      challengeId: ch.json.challengeId,
+      signature: sign(dRev, ch.json.challenge),
+    });
+    assert.strictEqual(act.status, 403, act.text);
+    assert.ok(String(act.json.error || '').includes('已被吊销'), act.text);
+
+    // Unbind then reactivate: still requires a registered non-revoked key.
+    let res = await callAt(base, dOld, tokenOld, '/api/device/unbind');
+    assert.strictEqual(res.status, 200, res.text);
+    ch = await postToBase(base, '/api/device/challenge', { key: unregisteredKey, publicKey: dOld.pubHex });
+    assert.strictEqual(ch.status, 200, JSON.stringify(ch));
+    act = await postToBase(base, '/api/device/' + 'activate', {
+      key: unregisteredKey,
+      publicKey: dOld.pubHex,
+      name: 'StrictOld',
+      challengeId: ch.json.challengeId,
+      signature: sign(dOld, ch.json.challenge),
+    });
+    assert.strictEqual(act.status, 403, act.text);
+    act = await activateAt(base, oldKey, dOld, 'StrictOld');
+    assert.strictEqual(act.status, 200, act.text);
+    persisted = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    assert.ok(persisted.keys[hash(oldKey)] && persisted.keys[hash(oldKey)].status === 'active');
+    assert.ok(persisted.keys[adminHash] && persisted.keys[adminHash].status === 'active');
+    assert.ok(persisted.keys[hash(revokedKey)] && persisted.keys[hash(revokedKey)].status === 'revoked');
+    assert.ok(!persisted.keys[hash(unregisteredKey)]);
+
+    // Explicit compatibility mode restores legacy auto-registration.
+    await stopChild(child);
+    child = null;
+    const compatPort = 18792;
+    const compatBase = 'http://127.0.0.1:' + compatPort;
+    const compatState = path.join(dir, 'compat-state.json');
+    child = spawnTestServer(compatPort, compatState, {
+      GULLIX_ADMIN_TOKEN: adminToken,
+      GULLIX_ACTIVATION_ALLOW_UNREGISTERED_KEYS: '1',
+    });
+    await waitForBase(compatBase);
+    ar = await adminRequest(compatBase, adminToken, '/api/admin/overview');
+    assert.strictEqual(ar.json.strictKeys, false, JSON.stringify(ar.json));
+    const compatKey = randomKey();
+    const dCompat = makeDevice();
+    act = await activateAt(compatBase, compatKey, dCompat, 'CompatDev');
+    assert.strictEqual(act.status, 200, act.text);
+    const compatPersisted = JSON.parse(fs.readFileSync(compatState, 'utf8'));
+    assert.ok(compatPersisted.keys[hash(compatKey)] && compatPersisted.keys[hash(compatKey)].status === 'active');
+  } finally {
+    await stopChild(child);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function testAdminCleanupAPIs() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gullix-cleanup-test-'));
+  const statePath = path.join(dir, 'state.json');
+  const port = 18793;
+  const base = 'http://127.0.0.1:' + port;
+  const adminToken = crypto.randomBytes(32).toString('hex');
+  const expiredCode = 'GS1-' + crypto.randomBytes(16).toString('hex');
+  const expiredShareId = 'expiredshare000000000001';
+  fs.writeFileSync(statePath, JSON.stringify(emptyState({
+    shareCodes: {
+      [expiredShareId]: {
+        id: expiredShareId,
+        accountKey: crypto.createHash('sha256').update('GX1-placeholder').digest('hex'),
+        codeHash: crypto.createHash('sha256').update(expiredCode).digest('hex'),
+        codePrefix: expiredCode.slice(0, 10),
+        createdAt: new Date(Date.now() - 7200 * 1000).toISOString(),
+        expiresAt: new Date(Date.now() - 3600 * 1000).toISOString(),
+        singleUse: false,
+        usedCount: 0,
+        revokedAt: null,
+      },
+    },
+  }), null, 2), { mode: 0o600 });
+  let child = null;
+  try {
+    child = spawnTestServer(port, statePath, { GULLIX_ADMIN_TOKEN: adminToken });
+    await waitForBase(base);
+    const admin = (pathname, options = {}) => adminRequest(base, adminToken, pathname, options);
+    const adminOk = async (pathname, options = {}) => {
+      const res = await admin(pathname, options);
+      assert.ok(res.status >= 200 && res.status < 300, pathname + ' -> ' + res.status + ' ' + res.text);
+      return res.json;
+    };
+    const createKey = async (label) => {
+      const res = await admin('/api/admin/keys', { method: 'POST', body: { label } });
+      assert.strictEqual(res.status, 200, res.text);
+      return { key: res.json.key, hash: res.json.record.hash, prefix: res.json.record.prefix };
+    };
+    const activateDevice = async (key, device, name) => {
+      const res = await activateAt(base, key, device, name);
+      assert.strictEqual(res.status, 200, res.text);
+      return res.json.token;
+    };
+    const adminEndpoints = [
+      ['POST', '/api/admin/devices/delete'],
+      ['POST', '/api/admin/keys/delete'],
+      ['POST', '/api/admin/friends/delete'],
+      ['POST', '/api/admin/friend-requests/delete'],
+      ['GET', '/api/admin/trust-requests'],
+      ['POST', '/api/admin/trust-requests/delete'],
+      ['POST', '/api/admin/shares/delete'],
+      ['POST', '/api/admin/audit/trim'],
+    ];
+    for (const [method, pathname] of adminEndpoints) {
+      const res = await adminRequest(base, null, pathname, { method, body: method === 'POST' ? {} : undefined });
+      assert.strictEqual(res.status, 401, pathname + ': ' + res.status + ' ' + res.text);
+    }
+
+    const kA = await createKey('cleanup-active-A');
+    const kO = await createKey('cleanup-active-O');
+    const kT = await createKey('cleanup-active-T');
+    const kR = await createKey('cleanup-revoked-R');
+    const kRE = await createKey('cleanup-revoked-empty');
+    const devA = makeDevice();
+    const devO = makeDevice();
+    const devT = makeDevice();
+    const devR1 = makeDevice();
+    const devR2 = makeDevice();
+    const devM = makeDevice();
+    const tokenA = await activateDevice(kA.key, devA, 'CleanA');
+    const tokenO = await activateDevice(kO.key, devO, 'CleanO');
+    const tokenT = await activateDevice(kT.key, devT, 'CleanT');
+    await activateDevice(kR.key, devR1, 'CleanR1');
+    await activateDevice(kR.key, devR2, 'CleanR2');
+    await activateDevice(kR.key, devM, 'CleanM');
+    let ar = await admin('/api/admin/keys/revoke', { method: 'POST', body: { hash: kR.hash } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    await activateDevice(kA.key, devM, 'CleanM');
+    ar = await admin('/api/admin/keys/revoke', { method: 'POST', body: { hash: kRE.hash } });
+    assert.strictEqual(ar.status, 200, ar.text);
+
+    // Social fixtures
+    let r = await callAt(base, devA, tokenA, '/api/friend/request', { targetKey: kO.key });
+    assert.strictEqual(r.status, 200, r.text);
+    const acceptedFriendReqId = r.json.requestId;
+    r = await callAt(base, devO, tokenO, '/api/friend/respond', { requestId: acceptedFriendReqId, accept: true });
+    assert.strictEqual(r.status, 200, r.text);
+    r = await callAt(base, devO, tokenO, '/api/friend/request', { targetKey: kT.key });
+    assert.strictEqual(r.status, 200, r.text);
+    const pendingFriendReqId = r.json.requestId;
+    r = await callAt(base, devA, tokenA, '/api/share/create', { expiresInSeconds: 3600 });
+    assert.strictEqual(r.status, 200, r.text);
+    const activeShareCode = r.json.code;
+    const activeShareId = r.json.shareId;
+    r = await callAt(base, devA, tokenA, '/api/share/create', { expiresInSeconds: 3600 });
+    assert.strictEqual(r.status, 200, r.text);
+    const revokedShareCode = r.json.code;
+    const revokedShareId = r.json.shareId;
+    r = await callAt(base, devA, tokenA, '/api/share/revoke', { shareId: revokedShareId });
+    assert.strictEqual(r.status, 200, r.text);
+    r = await callAt(base, devA, tokenA, '/api/trust/request', { targetPublicKey: devO.pubHex, note: 'accepted' });
+    const trustAcceptedId = r.json.requestId;
+    r = await callAt(base, devO, tokenO, '/api/trust/respond', { requestId: trustAcceptedId, decision: 'accept' });
+    assert.strictEqual(r.status, 200, r.text);
+    r = await callAt(base, devO, tokenO, '/api/trust/request', { targetPublicKey: devA.pubHex, note: 'accepted_once' });
+    const trustOnceId = r.json.requestId;
+    r = await callAt(base, devA, tokenA, '/api/trust/respond', { requestId: trustOnceId, decision: 'accept_once' });
+    assert.strictEqual(r.status, 200, r.text);
+    r = await callAt(base, devO, tokenO, '/api/trust/request', { targetPublicKey: devA.pubHex, note: 'pending' });
+    const trustPendingId = r.json.requestId;
+
+    // Share code deletion rules
+    ar = await admin('/api/admin/shares');
+    assert.strictEqual(ar.status, 200, ar.text);
+    assert.ok(!ar.text.includes(activeShareCode) && !ar.text.includes(revokedShareCode) && !ar.text.includes(expiredCode));
+    assert.ok(ar.json.shares.some((s) => s.shareId === expiredShareId && s.status === 'expired'));
+    assert.ok(ar.json.shares.some((s) => s.shareId === activeShareId && s.status === 'active'));
+    assert.ok(ar.json.shares.some((s) => s.shareId === revokedShareId && s.status === 'revoked'));
+    ar = await admin('/api/admin/shares/delete', { method: 'POST', body: { shareId: activeShareId } });
+    assert.strictEqual(ar.status, 409, ar.text);
+    ar = await admin('/api/admin/shares/delete', { method: 'POST', body: { allInactive: true } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    assert.strictEqual(ar.json.deleted, 2, ar.text);
+    assert.strictEqual(ar.json.overview.activeShareCodes, 1, ar.text);
+    ar = await admin('/api/admin/shares/delete', { method: 'POST', body: { shareId: expiredShareId } });
+    assert.strictEqual(ar.status, 404, ar.text);
+    ar = await admin('/api/admin/shares/delete', { method: 'POST', body: { allInactive: true } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    assert.strictEqual(ar.json.deleted, 0, ar.text);
+    await adminOk('/api/admin/shares/revoke', { method: 'POST', body: { shareId: activeShareId } });
+    ar = await admin('/api/admin/shares/delete', { method: 'POST', body: { shareId: activeShareId } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    assert.strictEqual(ar.json.overview.totalShareCodes, 0, ar.text);
+    ar = await admin('/api/admin/shares/delete', { method: 'POST', body: { shareId: activeShareId } });
+    assert.strictEqual(ar.status, 404, ar.text);
+
+    // Friend request deletion rules
+    ar = await admin('/api/admin/friends');
+    assert.strictEqual(ar.status, 200, ar.text);
+    assert.ok(ar.json.friendships.length === 1 && ar.json.friendships.every((f) => f.friendId && f.friendId === f.id));
+    assert.ok(ar.json.friendRequests.every((rq) => rq.requestId && rq.requestId === rq.id));
+    assert.ok(!ar.text.includes(devA.pubHex) && !ar.text.includes(kA.key));
+    ar = await admin('/api/admin/friend-requests/delete', { method: 'POST', body: { requestId: pendingFriendReqId } });
+    assert.strictEqual(ar.status, 409, ar.text);
+    ar = await admin('/api/admin/friend-requests/delete', { method: 'POST', body: { allResolved: true } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    assert.strictEqual(ar.json.deleted, 1, ar.text);
+    assert.ok(ar.json.skippedPending >= 1, ar.text);
+    ar = await admin('/api/admin/friend-requests/delete', { method: 'POST', body: { requestId: acceptedFriendReqId } });
+    assert.strictEqual(ar.status, 404, ar.text);
+    r = await callAt(base, devT, tokenT, '/api/friend/respond', { requestId: pendingFriendReqId, accept: false });
+    assert.strictEqual(r.status, 200, r.text);
+    ar = await admin('/api/admin/friend-requests/delete', { method: 'POST', body: { requestId: pendingFriendReqId } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    ar = await admin('/api/admin/friend-requests/delete', { method: 'POST', body: { requestId: pendingFriendReqId } });
+    assert.strictEqual(ar.status, 404, ar.text);
+    ar = await admin('/api/admin/friend-requests/delete', { method: 'POST', body: { allResolved: true } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    assert.strictEqual(ar.json.deleted, 0, ar.text);
+
+    // Trust request deletion rules
+    ar = await admin('/api/admin/trust-requests');
+    assert.strictEqual(ar.status, 200, ar.text);
+    assert.strictEqual(ar.json.trustRequests.length, 3, ar.text);
+    assert.ok(ar.json.trustRequests.every((x) => x.requestId && x.id === x.requestId && x.fromDeviceKeyPrefix && x.toDeviceKeyPrefix));
+    assert.ok(!ar.text.includes(devA.pubHex) && !ar.text.includes(devO.pubHex));
+    ar = await admin('/api/admin/trust-requests/delete', { method: 'POST', body: { requestId: trustPendingId } });
+    assert.strictEqual(ar.status, 409, ar.text);
+    ar = await admin('/api/admin/trust-requests/delete', { method: 'POST', body: { requestId: trustAcceptedId } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    ar = await admin('/api/admin/trust-requests/delete', { method: 'POST', body: { requestId: trustAcceptedId } });
+    assert.strictEqual(ar.status, 404, ar.text);
+    ar = await admin('/api/admin/trust-requests/delete', { method: 'POST', body: { allFinished: true } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    assert.strictEqual(ar.json.deleted, 1, ar.text);
+    assert.ok(ar.json.skippedPending >= 1, ar.text);
+    r = await callAt(base, devO, tokenO, '/api/trust/cancel', { requestId: trustPendingId });
+    assert.strictEqual(r.status, 200, r.text);
+    ar = await admin('/api/admin/trust-requests/delete', { method: 'POST', body: { requestId: trustPendingId } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    ar = await admin('/api/admin/trust-requests/delete', { method: 'POST', body: { allFinished: true } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    assert.strictEqual(ar.json.deleted, 0, ar.text);
+
+    // Friendship deletion
+    ar = await admin('/api/admin/friends');
+    assert.strictEqual(ar.json.friendships.length, 1, ar.text);
+    const friendId = ar.json.friendships[0].friendId;
+    ar = await admin('/api/admin/friends/delete', { method: 'POST', body: { friendId } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    assert.strictEqual(ar.json.overview.friendships, 0, ar.text);
+    r = await callAt(base, devA, tokenA, '/api/friend/list');
+    assert.strictEqual(r.status, 200, r.text);
+    assert.deepStrictEqual(r.json.friends, []);
+    r = await callAt(base, devO, tokenO, '/api/friend/list');
+    assert.deepStrictEqual(r.json.friends, []);
+    ar = await admin('/api/admin/friends/delete', { method: 'POST', body: { friendId } });
+    assert.strictEqual(ar.status, 404, ar.text);
+
+    // Device deletion rules
+    ar = await admin('/api/admin/devices');
+    assert.strictEqual(ar.status, 200, ar.text);
+    const rowA = ar.json.devices.find((d) => d.name === 'CleanA' && d.status === 'active');
+    const rowM = ar.json.devices.find((d) => d.name === 'CleanM' && d.status === 'active');
+    assert.ok(rowA && rowM && rowM.id === crypto.createHash('sha256').update(devM.pubHex).digest('hex'));
+    ar = await admin('/api/admin/devices/delete', { method: 'POST', body: { id: rowA.id } });
+    assert.strictEqual(ar.status, 409, ar.text);
+    ar = await admin('/api/admin/devices/delete', { method: 'POST', body: { publicKey: devM.pubHex } });
+    assert.strictEqual(ar.status, 409, ar.text);
+    ar = await admin('/api/admin/devices/delete', { method: 'POST', body: { publicKeyPrefix: devR1.pubHex.slice(0, 12) } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    assert.strictEqual(ar.json.overview.revokedDevices, 2, ar.text);
+    ar = await admin('/api/admin/devices/delete', { method: 'POST', body: { publicKeyPrefix: devR1.pubHex.slice(0, 12) } });
+    assert.strictEqual(ar.status, 404, ar.text);
+    ar = await admin('/api/admin/devices/delete', { method: 'POST', body: { allRevoked: true } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    assert.strictEqual(ar.json.deletedDevices, 1, ar.text);
+    assert.strictEqual(ar.json.skippedActive, 1, ar.text);
+    assert.strictEqual(ar.json.overview.revokedDevices, 1, ar.text);
+    ar = await admin('/api/admin/devices/delete', { method: 'POST', body: { allRevoked: true } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    assert.strictEqual(ar.json.deletedDevices, 0, ar.text);
+    assert.strictEqual(ar.json.skippedActive, 1, ar.text);
+
+    // Key deletion rules
+    ar = await admin('/api/admin/keys/delete', { method: 'POST', body: { hash: kA.hash } });
+    assert.strictEqual(ar.status, 409, ar.text);
+    // kR still has a revoked device record (M old) but no active device: deletion is allowed and must not resurrect.
+    ar = await admin('/api/admin/keys/delete', { method: 'POST', body: { hash: kR.hash } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    ar = await admin('/api/admin/keys');
+    assert.ok(!ar.json.keys.some((k) => k.hash === kR.hash), 'deleted revoked key must not be resurrected');
+    assert.ok(ar.json.keys.some((k) => k.hash === kA.hash && k.status === 'active'));
+    ar = await admin('/api/admin/keys/delete', { method: 'POST', body: { hash: kR.hash } });
+    assert.strictEqual(ar.status, 404, ar.text);
+    ar = await admin('/api/admin/keys/delete', { method: 'POST', body: { hash: kRE.hash } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    ar = await admin('/api/admin/keys/delete', { method: 'POST', body: { allRevoked: true } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    assert.strictEqual(ar.json.deletedKeys, 0, ar.text);
+    const kBatch = await createKey('cleanup-batch-revoked');
+    await adminOk('/api/admin/keys/revoke', { method: 'POST', body: { hash: kBatch.hash } });
+    ar = await admin('/api/admin/keys/delete', { method: 'POST', body: { allRevoked: true } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    assert.strictEqual(ar.json.deletedKeys, 1, ar.text);
+    assert.strictEqual(ar.json.overview.revokedKeys, 0, ar.text);
+
+    // Audit coverage and trim
+    ar = await admin('/api/admin/audit?limit=500');
+    assert.strictEqual(ar.status, 200, ar.text);
+    const actions = new Set(ar.json.audit.map((e) => e.action));
+    for (const action of ['device.delete', 'key.delete', 'friend.delete', 'friend_request.delete', 'trust_request.delete', 'share.delete']) {
+      assert.ok(actions.has(action), 'missing audit action ' + action + ': ' + [...actions].join(','));
+    }
+    assert.ok(!ar.text.includes(devA.pubHex) && !ar.text.includes(devM.pubHex), 'audit must not contain full device public keys');
+    assert.ok(!ar.text.includes(kA.key) && !ar.text.includes(kBatch.key), 'audit must not contain activation keys');
+    assert.ok(!ar.text.includes(activeShareCode) && !ar.text.includes(revokedShareCode) && !ar.text.includes(expiredCode));
+    ar = await admin('/api/admin/audit/trim', { method: 'POST', body: { keep: 0 } });
+    assert.strictEqual(ar.status, 400, ar.text);
+    ar = await admin('/api/admin/audit/trim', { method: 'POST', body: { keep: 501 } });
+    assert.strictEqual(ar.status, 400, ar.text);
+    ar = await admin('/api/admin/audit/trim', { method: 'POST', body: { keep: 5 } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    assert.strictEqual(ar.json.auditEntries, 5, ar.text);
+    assert.ok(ar.json.removed > 0, ar.text);
+    assert.strictEqual(ar.json.overview.auditEntries, 5, ar.text);
+    ar = await admin('/api/admin/audit?limit=500');
+    assert.strictEqual(ar.json.audit.length, 5, ar.text);
+    assert.strictEqual(ar.json.total, 5, ar.text);
+    assert.strictEqual(ar.json.audit[0].action, 'audit.trim', JSON.stringify(ar.json.audit[0]));
+    ar = await admin('/api/admin/audit/trim', { method: 'POST', body: { keep: 1 } });
+    assert.strictEqual(ar.status, 200, ar.text);
+    assert.strictEqual(ar.json.auditEntries, 1, ar.text);
+    assert.strictEqual(ar.json.overview.auditEntries, 1, ar.text);
+    ar = await admin('/api/admin/audit?limit=500');
+    assert.strictEqual(ar.json.audit.length, 1, ar.text);
+    assert.strictEqual(ar.json.audit[0].action, 'audit.trim', JSON.stringify(ar.json.audit[0]));
+    ar = await admin('/api/admin/keys');
+    assert.ok(!ar.json.keys.some((k) => k.hash === kR.hash), 'deleted revoked key must stay deleted after later saves');
+  } finally {
+    await stopChild(child);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function testTrustProxyRateLimits() {
+  const adminToken = crypto.randomBytes(32).toString('hex');
+  let child = null;
+  const dirs = [];
+  const makeState = () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gullix-proxy-test-'));
+    dirs.push(dir);
+    return { dir, statePath: path.join(dir, 'state.json') };
+  };
+  try {
+    // 1) Trust proxy disabled: spoofed headers are ignored and share the socket-IP bucket.
+    {
+      const { statePath } = makeState();
+      const port = 18794;
+      const base = 'http://127.0.0.1:' + port;
+      child = spawnTestServer(port, statePath, {
+        GULLIX_ADMIN_TOKEN: adminToken,
+        GULLIX_PUBLIC_RATE_LIMIT: '3',
+        GULLIX_ADMIN_FAIL_LIMIT: '2',
+        GULLIX_TRUST_PROXY: '0',
+      });
+      await waitForBase(base);
+      for (let i = 0; i < 2; i += 1) {
+        const res = await requestAt(base, '/api/device/challenge', {
+          method: 'POST',
+          headers: { 'X-Real-IP': '203.0.113.' + (10 + i), 'X-Forwarded-For': '198.51.100.' + (10 + i) },
+          body: {},
+        });
+        assert.strictEqual(res.status, 400, 'trust-disabled public request ' + i + ': ' + res.text);
+      }
+      let res = await requestAt(base, '/api/device/challenge', {
+        method: 'POST',
+        headers: { 'X-Real-IP': '203.0.113.99', 'X-Forwarded-For': '198.51.100.99' },
+        body: {},
+      });
+      assert.strictEqual(res.status, 429, 'trust-disabled headers must not bypass shared IP bucket: ' + res.text);
+      for (let i = 0; i < 2; i += 1) {
+        const ar = await requestAt(base, '/api/admin/overview', {
+          headers: { Authorization: 'Bearer bad-' + i, 'X-Real-IP': '203.0.113.' + (20 + i) },
+        });
+        assert.strictEqual(ar.status, 401, ar.text);
+      }
+      const limited = await requestAt(base, '/api/admin/overview', {
+        headers: { Authorization: 'Bearer bad-final', 'X-Real-IP': '203.0.113.99' },
+      });
+      assert.strictEqual(limited.status, 429, 'trust-disabled admin headers must not bypass limiter: ' + limited.text);
+      await stopChild(child); child = null;
+    }
+
+    // 2) Trust proxy enabled from loopback: X-Real-IP / X-Forwarded-For last hop separate clients.
+    {
+      const { statePath } = makeState();
+      const port = 18795;
+      const base = 'http://127.0.0.1:' + port;
+      child = spawnTestServer(port, statePath, {
+        GULLIX_ADMIN_TOKEN: adminToken,
+        GULLIX_PUBLIC_RATE_LIMIT: '3',
+        GULLIX_ADMIN_FAIL_LIMIT: '2',
+        GULLIX_TRUST_PROXY: '1',
+      });
+      await waitForBase(base);
+      let ar = await adminRequest(base, adminToken, '/api/admin/overview');
+      assert.strictEqual(ar.json.trustProxy, true, ar.text);
+      assert.strictEqual(ar.json.trustedProxyCount, 2, ar.text);
+      // X-Real-IP separates client A and B.
+      for (let i = 0; i < 3; i += 1) {
+        const res = await requestAt(base, '/api/device/challenge', {
+          method: 'POST', headers: { 'X-Real-IP': '203.0.113.10' }, body: {},
+        });
+        assert.strictEqual(res.status, 400, 'clientA ' + i + ': ' + res.text);
+      }
+      let res = await requestAt(base, '/api/device/challenge', {
+        method: 'POST', headers: { 'X-Real-IP': '203.0.113.10' }, body: {},
+      });
+      assert.strictEqual(res.status, 429, 'clientA should be limited: ' + res.text);
+      res = await requestAt(base, '/api/device/challenge', {
+        method: 'POST', headers: { 'X-Real-IP': '203.0.113.11' }, body: {},
+      });
+      assert.strictEqual(res.status, 400, 'clientB must not share clientA bucket: ' + res.text);
+      // X-Forwarded-For: last hop is used; spoofed leading values share one bucket.
+      for (let i = 0; i < 3; i += 1) {
+        const xff = '198.51.100.' + (30 + i) + ', 203.0.113.20';
+        const xres = await requestAt(base, '/api/device/challenge', {
+          method: 'POST', headers: { 'X-Forwarded-For': xff }, body: {},
+        });
+        assert.strictEqual(xres.status, 400, 'xff last-hop ' + i + ': ' + xres.text);
+      }
+      res = await requestAt(base, '/api/device/challenge', {
+        method: 'POST', headers: { 'X-Forwarded-For': '198.51.100.99, 203.0.113.20' }, body: {},
+      });
+      assert.strictEqual(res.status, 429, 'spoofed leading xff must not bypass last-hop bucket: ' + res.text);
+      res = await requestAt(base, '/api/device/challenge', {
+        method: 'POST', headers: { 'X-Forwarded-For': '198.51.100.1, 203.0.113.21' }, body: {},
+      });
+      assert.strictEqual(res.status, 400, 'different xff last hop must be separate: ' + res.text);
+      // X-Real-IP takes precedence over X-Forwarded-For last hop.
+      for (let i = 0; i < 3; i += 1) {
+        const pres = await requestAt(base, '/api/device/challenge', {
+          method: 'POST',
+          headers: { 'X-Real-IP': '203.0.113.30', 'X-Forwarded-For': '198.51.100.1, 203.0.113.31' },
+          body: {},
+        });
+        assert.strictEqual(pres.status, 400, 'x-real ip precedence ' + i + ': ' + pres.text);
+      }
+      res = await requestAt(base, '/api/device/challenge', {
+        method: 'POST',
+        headers: { 'X-Real-IP': '203.0.113.30', 'X-Forwarded-For': '198.51.100.1, 203.0.113.31' },
+        body: {},
+      });
+      assert.strictEqual(res.status, 429, 'X-Real-IP should drive precedence bucket: ' + res.text);
+      res = await requestAt(base, '/api/device/challenge', {
+        method: 'POST',
+        headers: { 'X-Real-IP': '203.0.113.31', 'X-Forwarded-For': '198.51.100.1, 203.0.113.30' },
+        body: {},
+      });
+      assert.strictEqual(res.status, 400, 'second X-Real-IP bucket must be separate: ' + res.text);
+      // token/publicKey priority remains unchanged even when the client IP bucket is exhausted.
+      const dev = makeDevice();
+      const key = randomKey();
+      res = await requestAt(base, '/api/device/challenge', {
+        method: 'POST',
+        headers: { 'X-Real-IP': '203.0.113.10' },
+        body: { key, publicKey: dev.pubHex },
+      });
+      assert.strictEqual(res.status, 200, 'publicKey bucket must take priority over limited IP bucket: ' + res.text);
+      // Admin auth failures separate by resolved client IP.
+      for (let i = 0; i < 2; i += 1) {
+        const ares = await requestAt(base, '/api/admin/overview', {
+          headers: { Authorization: 'Bearer bad-' + i, 'X-Real-IP': '203.0.113.40' },
+        });
+        assert.strictEqual(ares.status, 401, ares.text);
+      }
+      let ares = await requestAt(base, '/api/admin/overview', {
+        headers: { Authorization: 'Bearer bad-final', 'X-Real-IP': '203.0.113.40' },
+      });
+      assert.strictEqual(ares.status, 429, 'admin failures must be limited per X-Real-IP: ' + ares.text);
+      ares = await requestAt(base, '/api/admin/overview', {
+        headers: { Authorization: 'Bearer bad-other', 'X-Real-IP': '203.0.113.41' },
+      });
+      assert.strictEqual(ares.status, 401, 'different client must not share admin failure bucket: ' + ares.text);
+      // XFF last hop admin failure separation and spoof resistance.
+      for (let i = 0; i < 2; i += 1) {
+        const xres = await requestAt(base, '/api/admin/overview', {
+          headers: { Authorization: 'Bearer bad-x-' + i, 'X-Forwarded-For': '198.51.100.' + (50 + i) + ', 203.0.113.50' },
+        });
+        assert.strictEqual(xres.status, 401, xres.text);
+      }
+      ares = await requestAt(base, '/api/admin/overview', {
+        headers: { Authorization: 'Bearer bad-x-final', 'X-Forwarded-For': '198.51.100.99, 203.0.113.50' },
+      });
+      assert.strictEqual(ares.status, 429, 'spoofed leading xff must not bypass admin last-hop bucket: ' + ares.text);
+      ares = await requestAt(base, '/api/admin/overview', {
+        headers: { Authorization: 'Bearer bad-x-other', 'X-Forwarded-For': '198.51.100.99, 203.0.113.51' },
+      });
+      assert.strictEqual(ares.status, 401, 'different admin xff last hop must be separate: ' + ares.text);
+      // Successful admin login from trusted proxy logs resolved IP.
+      const login = await requestAt(base, '/api/admin/login', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + adminToken, 'X-Real-IP': '203.0.113.41' },
+        body: {},
+      });
+      assert.strictEqual(login.status, 200, login.text);
+      const audit = await adminRequest(base, adminToken, '/api/admin/audit?limit=1');
+      assert.strictEqual(audit.status, 200, audit.text);
+      assert.strictEqual(audit.json.audit[0].action, 'admin.login', JSON.stringify(audit.json.audit[0]));
+      assert.strictEqual(audit.json.audit[0].ip, '203.0.113.41', JSON.stringify(audit.json.audit[0]));
+      await stopChild(child); child = null;
+    }
+
+    // 3) Enabled trust proxy but peer not in trusted proxy list: headers ignored.
+    {
+      const { statePath } = makeState();
+      const port = 18796;
+      const base = 'http://127.0.0.1:' + port;
+      child = spawnTestServer(port, statePath, {
+        GULLIX_ADMIN_TOKEN: adminToken,
+        GULLIX_PUBLIC_RATE_LIMIT: '3',
+        GULLIX_ADMIN_FAIL_LIMIT: '2',
+        GULLIX_TRUST_PROXY: '1',
+        GULLIX_TRUSTED_PROXIES: '192.0.2.0/24',
+      });
+      await waitForBase(base);
+      for (let i = 0; i < 2; i += 1) {
+        const res = await requestAt(base, '/api/device/challenge', {
+          method: 'POST', headers: { 'X-Real-IP': '203.0.113.' + (60 + i) }, body: {},
+        });
+        assert.strictEqual(res.status, 400, res.text);
+      }
+      let res = await requestAt(base, '/api/device/challenge', {
+        method: 'POST', headers: { 'X-Real-IP': '203.0.113.99' }, body: {},
+      });
+      assert.strictEqual(res.status, 429, 'non-trusted proxy headers must be ignored: ' + res.text);
+      for (let i = 0; i < 2; i += 1) {
+        const ares = await requestAt(base, '/api/admin/overview', {
+          headers: { Authorization: 'Bearer bad-' + i, 'X-Real-IP': '203.0.113.' + (70 + i) },
+        });
+        assert.strictEqual(ares.status, 401, ares.text);
+      }
+      const ares = await requestAt(base, '/api/admin/overview', {
+        headers: { Authorization: 'Bearer bad-final', 'X-Real-IP': '203.0.113.99' },
+      });
+      assert.strictEqual(ares.status, 429, 'non-trusted proxy admin headers must be ignored: ' + ares.text);
+      await stopChild(child); child = null;
+    }
+  } finally {
+    await stopChild(child);
+    for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 

@@ -39,6 +39,7 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
+const net = require('net');
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.GULLIX_ACTIVATION_PORT || 8788);
@@ -54,6 +55,14 @@ const ADMIN_FAIL_LIMIT = Number(process.env.GULLIX_ADMIN_FAIL_LIMIT || 20);
 const ADMIN_FAIL_WINDOW_MS = Number(process.env.GULLIX_ADMIN_FAIL_WINDOW_MS || 5 * 60 * 1000);
 const PUBLIC_RATE_LIMIT = Number(process.env.GULLIX_PUBLIC_RATE_LIMIT || 300);
 const PUBLIC_RATE_WINDOW_MS = Number(process.env.GULLIX_PUBLIC_RATE_WINDOW_MS || 60 * 1000);
+// Default strict: only active keys already registered in state.keys may activate.
+const ALLOW_UNREGISTERED_KEYS = parseBooleanEnv('GULLIX_ACTIVATION_ALLOW_UNREGISTERED_KEYS', false);
+// Trust proxy headers only after explicit opt-in and only from trusted proxies.
+const TRUST_PROXY = parseBooleanEnv('GULLIX_TRUST_PROXY', false);
+const TRUSTED_PROXIES_RAW = process.env.GULLIX_TRUSTED_PROXIES && String(process.env.GULLIX_TRUSTED_PROXIES).trim()
+  ? String(process.env.GULLIX_TRUSTED_PROXIES)
+  : '127.0.0.1,::1';
+const trustedProxyMatcher = buildTrustedProxyMatcher(TRUSTED_PROXIES_RAW);
 
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 
@@ -187,6 +196,17 @@ function migrateStateWithBackup(s) {
   if (existed) saveState();
 }
 
+function activationKeyPolicyError(keyHash) {
+  const record = state.keys[keyHash];
+  if (record && record.status === 'revoked') {
+    return { code: 403, error: '该激活 Key 已被吊销' };
+  }
+  if (!record && !ALLOW_UNREGISTERED_KEYS) {
+    return { code: 403, error: '该激活 Key 未在管理员后台登记，无法激活' };
+  }
+  return null;
+}
+
 function ensureKeyRecordForActivation(key, createdAt) {
   const hash = keyHashOf(key);
   let record = state.keys[hash];
@@ -207,6 +227,9 @@ function ensureKeyRecordForActivation(key, createdAt) {
 function ensureKeysForDevices() {
   if (!state.keys) state.keys = {};
   for (const device of Object.values(state.devices)) {
+    // Revoked records are audit history; never resurrect a key record that an
+    // administrator explicitly deleted while cleaning up revoked devices.
+    if (device.status === 'revoked') continue;
     if (typeof device.accountKey === 'string' && !state.keys[device.accountKey]) {
       state.keys[device.accountKey] = {
         hash: device.accountKey,
@@ -466,9 +489,98 @@ function requireFriend(ownAccount, friendId) {
   return f;
 }
 
+function parseBooleanEnv(name, fallback) {
+  const raw = process.env[name];
+  if (raw === undefined || String(raw).trim() === '') return fallback;
+  switch (String(raw).trim().toLowerCase()) {
+    case '1':
+    case 'true':
+    case 'yes':
+    case 'on':
+      return true;
+    case '0':
+    case 'false':
+    case 'no':
+    case 'off':
+      return false;
+    default:
+      return fallback;
+  }
+}
+
+function normalizeIp(value) {
+  let text = String(value || '').trim().toLowerCase();
+  if (!text) return '';
+  if (text.startsWith('[') && text.endsWith(']')) text = text.slice(1, -1);
+  const zone = text.indexOf('%');
+  if (zone >= 0) text = text.slice(0, zone);
+  if (text.startsWith('::ffff:') && net.isIP(text.slice(7)) === 4) return text.slice(7);
+  return text;
+}
+
+function buildTrustedProxyMatcher(raw) {
+  const block = new net.BlockList();
+  let count = 0;
+  for (const part of String(raw || '').split(',')) {
+    const token = part.trim();
+    if (!token) continue;
+    const slash = token.indexOf('/');
+    try {
+      if (slash >= 0) {
+        const address = normalizeIp(token.slice(0, slash));
+        const prefix = Number(token.slice(slash + 1).trim());
+        const family = net.isIP(address);
+        if (!family || !Number.isInteger(prefix) || prefix < 0 || prefix > (family === 4 ? 32 : 128)) continue;
+        block.addSubnet(address, prefix, family === 4 ? 'ipv4' : 'ipv6');
+        count += 1;
+      } else {
+        const address = normalizeIp(token);
+        const family = net.isIP(address);
+        if (!family) continue;
+        block.addAddress(address, family === 4 ? 'ipv4' : 'ipv6');
+        count += 1;
+      }
+    } catch (_) {
+      /* ignore malformed trusted proxy entry */
+    }
+  }
+  return { block, count };
+}
+
+function isTrustedProxy(ip) {
+  const family = net.isIP(ip);
+  if (!family || trustedProxyMatcher.count === 0) return false;
+  try {
+    return trustedProxyMatcher.block.check(ip, family === 4 ? 'ipv4' : 'ipv6');
+  } catch (_) {
+    return false;
+  }
+}
+
+function headerString(req, name) {
+  const value = req && req.headers ? req.headers[name] : undefined;
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+// Only trust proxy headers when explicitly enabled AND the direct peer is a
+// trusted proxy. Prefer Nginx's X-Real-IP; otherwise use the last hop of
+// X-Forwarded-For (appended by the trusted proxy), never a client-supplied
+// leading value. Without trust-proxy enabled the socket peer is always used.
 function clientIp(req) {
-  const raw = req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : '';
-  return String(raw).replace(/^::ffff:/, '');
+  const raw = req && req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : '';
+  const remote = normalizeIp(raw);
+  if (!TRUST_PROXY || !isTrustedProxy(remote)) return remote;
+  const realIp = normalizeIp(headerString(req, 'x-real-ip'));
+  if (net.isIP(realIp)) return realIp;
+  const forwarded = headerString(req, 'x-forwarded-for');
+  if (forwarded) {
+    const parts = forwarded.split(',').map((part) => normalizeIp(part)).filter(Boolean);
+    if (parts.length) {
+      const last = parts[parts.length - 1];
+      if (net.isIP(last)) return last;
+    }
+  }
+  return remote;
 }
 
 function appendAudit(action, target, result, detail, req) {
@@ -624,11 +736,15 @@ function adminOverview() {
     friendships: state.friendships.length,
     pendingFriendRequests: state.friendRequests.filter((r) => r.status === 'pending').length,
     pendingTrustRequests: state.trustRequests.filter((r) => r.status === 'pending').length,
-    activeShareCodes: shares.filter((s) => !s.revokedAt && Date.parse(s.expiresAt) > Date.now()).length,
+    activeShareCodes: shares.filter((s) => shareCodeIsActive(s)).length,
     revokedShareCodes: shares.filter((s) => !!s.revokedAt).length,
     totalShareCodes: shares.length,
     blocks: state.blocks.length,
     auditEntries: state.audit.length,
+    strictKeys: !ALLOW_UNREGISTERED_KEYS,
+    allowUnregisteredKeys: ALLOW_UNREGISTERED_KEYS,
+    trustProxy: TRUST_PROXY,
+    trustedProxyCount: TRUST_PROXY ? trustedProxyMatcher.count : 0,
   };
 }
 
@@ -686,6 +802,7 @@ function adminFriendsList() {
   expireFriendRequests();
   const friendships = state.friendships.map((f) => ({
     id: f.id,
+    friendId: f.id,
     accountA: accountId(f.accountA),
     accountB: accountId(f.accountB),
     userA: usernameOf(f.accountA),
@@ -695,6 +812,7 @@ function adminFriendsList() {
   }));
   const friendRequests = state.friendRequests.map((r) => ({
     id: r.id,
+    requestId: r.id,
     fromAccountId: r.fromAccountId,
     toAccountId: r.toAccountId,
     fromUsername: usernameOf(findAccountKeyById(r.fromAccountId)),
@@ -713,7 +831,7 @@ function adminFriendsList() {
 }
 
 function adminShareRecord(share) {
-  const expired = Date.parse(share.expiresAt) <= Date.now();
+  const expired = !share.revokedAt && !shareCodeIsActive(share);
   return {
     id: share.id,
     shareId: share.id,
@@ -733,6 +851,33 @@ function adminSharesList() {
   return Object.values(state.shareCodes)
     .map((share) => adminShareRecord(share))
     .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+}
+
+function adminTrustRequestsList() {
+  expireTrustRequests();
+  const trustRequests = state.trustRequests.map((r) => ({
+    id: r.id,
+    requestId: r.id,
+    fromDeviceKeyPrefix: String(r.fromDeviceKey || '').slice(0, 12),
+    fromDeviceName: r.fromDeviceName || '',
+    toDeviceKeyPrefix: String(r.toDeviceKey || '').slice(0, 12),
+    toDeviceName: (Object.values(state.devices).find((d) => d.publicKey === r.toDeviceKey) || {}).name || '',
+    fromAccountId: accountId(r.fromAccountKey),
+    toAccountId: accountId(r.toAccountKey),
+    fromUsername: usernameOf(r.fromAccountKey),
+    toUsername: usernameOf(r.toAccountKey),
+    note: r.note || '',
+    status: r.status,
+    decision: r.decision || null,
+    createdAt: r.createdAt || null,
+    expiresAt: r.expiresAt || null,
+    respondedAt: r.respondedAt || null,
+    cancelReason: r.cancelReason || null,
+  }));
+  return {
+    trustRequests,
+    pendingTrustRequests: trustRequests.filter((r) => r.status === 'pending').length,
+  };
 }
 
 function adminAuditList(limitRaw) {
@@ -915,6 +1060,358 @@ function revokeAdminShare(req, res, body) {
   });
 }
 
+function adminIdText(raw) {
+  const value = String(raw === undefined || raw === null ? '' : raw).trim();
+  if (!value || value.length > 128 || /[\r\n\x00]/.test(value)) return '';
+  return value;
+}
+
+function adminAuditAndFail(req, res, action, target, result, detail, message, code) {
+  appendAudit(action, target, result, detail, req);
+  saveState();
+  return fail(res, message, code);
+}
+
+function deleteAdminDevices(req, res, body) {
+  body = body && typeof body === 'object' ? body : {};
+  if (body.allRevoked === true) {
+    const groups = new Map();
+    for (const [token, device] of Object.entries(state.devices)) {
+      const id = publicKeyHashOf(device.publicKey);
+      if (!groups.has(id)) groups.set(id, []);
+      groups.get(id).push([token, device]);
+    }
+    let deletedDevices = 0;
+    let deletedRecords = 0;
+    let skippedActive = 0;
+    for (const entries of groups.values()) {
+      const hasActive = entries.some(([, device]) => device.status !== 'revoked');
+      const hasRevoked = entries.some(([, device]) => device.status === 'revoked');
+      if (hasActive) {
+        if (hasRevoked) skippedActive += 1;
+        continue;
+      }
+      for (const [token] of entries) delete state.devices[token];
+      deletedDevices += 1;
+      deletedRecords += entries.length;
+    }
+    appendAudit(
+      'device.delete',
+      'all_revoked',
+      'success',
+      'deletedDevices=' + deletedDevices + ' deletedRecords=' + deletedRecords + ' skippedActive=' + skippedActive,
+      req,
+    );
+    saveState();
+    return send(res, 200, {
+      success: true,
+      allRevoked: true,
+      deletedDevices,
+      deletedRecords,
+      skippedActive,
+      overview: adminOverview(),
+    });
+  }
+
+  let targetHash = '';
+  if (body.publicKey !== undefined) {
+    const publicKey = String(body.publicKey || '').trim().toLowerCase();
+    if (!validPublicKey(publicKey)) {
+      return adminAuditAndFail(req, res, 'device.delete', 'invalid', 'failed', 'invalid publicKey', '设备公钥无效', 400);
+    }
+    targetHash = publicKeyHashOf(publicKey);
+  } else if (body.id !== undefined || body.publicKeyHash !== undefined) {
+    targetHash = String(body.id !== undefined ? body.id : body.publicKeyHash).trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(targetHash)) {
+      return adminAuditAndFail(req, res, 'device.delete', 'invalid', 'failed', 'invalid device hash', '设备标识无效', 400);
+    }
+  } else if (body.publicKeyPrefix !== undefined) {
+    const prefix = String(body.publicKeyPrefix || '').trim().toLowerCase();
+    if (!/^[0-9a-f]{4,64}$/.test(prefix)) {
+      return adminAuditAndFail(req, res, 'device.delete', 'invalid', 'failed', 'invalid publicKeyPrefix', '设备公钥前缀无效（需 4–64 位十六进制）', 400);
+    }
+    const matches = new Set();
+    for (const device of Object.values(state.devices)) {
+      if (String(device.publicKey || '').toLowerCase().startsWith(prefix)) {
+        matches.add(publicKeyHashOf(device.publicKey));
+      }
+    }
+    if (matches.size === 0) {
+      return adminAuditAndFail(req, res, 'device.delete', 'prefix:' + prefix.slice(0, 12), 'failed', 'device not found', '未找到匹配该前缀的设备', 404);
+    }
+    if (matches.size > 1) {
+      return adminAuditAndFail(req, res, 'device.delete', 'prefix:' + prefix.slice(0, 12), 'denied', 'ambiguous prefix', '该公钥前缀匹配多个设备，请使用完整公钥哈希', 409);
+    }
+    targetHash = [...matches][0];
+  } else {
+    return adminAuditAndFail(req, res, 'device.delete', 'invalid', 'failed', 'missing device identifier', '缺少设备标识（id、publicKeyHash、publicKey 或 publicKeyPrefix）', 400);
+  }
+
+  const entries = Object.entries(state.devices).filter(([, device]) => publicKeyHashOf(device.publicKey) === targetHash);
+  if (entries.length === 0) {
+    return adminAuditAndFail(req, res, 'device.delete', '#' + targetHash.slice(0, 12), 'failed', 'device not found', '未找到该设备记录', 404);
+  }
+  if (entries.some(([, device]) => device.status !== 'revoked')) {
+    return adminAuditAndFail(req, res, 'device.delete', '#' + targetHash.slice(0, 12), 'denied', 'active device exists', '该设备仍为 active，不能删除', 409);
+  }
+  const prefix = String(entries[0][1].publicKey || '').slice(0, 12);
+  for (const [token] of entries) delete state.devices[token];
+  appendAudit(
+    'device.delete',
+    prefix + ' (#' + targetHash.slice(0, 12) + ')',
+    'success',
+    'deletedRecords=' + entries.length,
+    req,
+  );
+  saveState();
+  return send(res, 200, {
+    success: true,
+    deleted: true,
+    publicKeyHash: targetHash,
+    publicKeyPrefix: prefix,
+    deletedRecords: entries.length,
+    overview: adminOverview(),
+  });
+}
+
+function keyHasActiveDevices(hash) {
+  return Object.values(state.devices).some((device) => device.accountKey === hash && device.status !== 'revoked');
+}
+
+function deleteAdminKeys(req, res, body) {
+  body = body && typeof body === 'object' ? body : {};
+  ensureKeysForDevices();
+  if (body.allRevoked === true) {
+    let deletedKeys = 0;
+    let skippedActive = 0;
+    for (const [hash, record] of Object.entries(state.keys)) {
+      if (record.status !== 'revoked') continue;
+      if (keyHasActiveDevices(hash)) {
+        skippedActive += 1;
+        continue;
+      }
+      delete state.keys[hash];
+      deletedKeys += 1;
+    }
+    appendAudit('key.delete', 'all_revoked', 'success', 'deletedKeys=' + deletedKeys + ' skippedActive=' + skippedActive, req);
+    saveState();
+    return send(res, 200, {
+      success: true,
+      allRevoked: true,
+      deletedKeys,
+      skippedActive,
+      overview: adminOverview(),
+    });
+  }
+
+  const hash = String(body.hash !== undefined ? body.hash : (body.id !== undefined ? body.id : (body.keyHash || ''))).trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(hash)) {
+    return adminAuditAndFail(req, res, 'key.delete', 'invalid', 'failed', 'invalid key hash', 'Key 标识无效', 400);
+  }
+  const record = state.keys[hash];
+  if (!record) {
+    return adminAuditAndFail(req, res, 'key.delete', '#' + hash.slice(0, 12), 'failed', 'key not found', '未找到该激活 Key', 404);
+  }
+  if (record.status !== 'revoked') {
+    return adminAuditAndFail(req, res, 'key.delete', record.prefix + ' (#' + hash.slice(0, 12) + ')', 'denied', 'active key', '该激活 Key 仍为 active，不能删除', 409);
+  }
+  if (keyHasActiveDevices(hash)) {
+    return adminAuditAndFail(req, res, 'key.delete', record.prefix + ' (#' + hash.slice(0, 12) + ')', 'denied', 'active devices exist', '该 Key 仍关联 active 设备，不能删除', 409);
+  }
+  delete state.keys[hash];
+  appendAudit('key.delete', record.prefix + ' (#' + hash.slice(0, 12) + ')', 'success', 'deleted=true', req);
+  saveState();
+  return send(res, 200, {
+    success: true,
+    deleted: true,
+    hash,
+    prefix: record.prefix,
+    overview: adminOverview(),
+  });
+}
+
+function deleteAdminFriend(req, res, body) {
+  body = body && typeof body === 'object' ? body : {};
+  const id = adminIdText(body.friendId !== undefined ? body.friendId : body.id);
+  if (!id) {
+    return adminAuditAndFail(req, res, 'friend.delete', 'invalid', 'failed', 'invalid friendId', '好友 ID 无效', 400);
+  }
+  const index = state.friendships.findIndex((f) => f.id === id);
+  if (index < 0) {
+    return adminAuditAndFail(req, res, 'friend.delete', id, 'failed', 'friendship not found', '好友关系不存在', 404);
+  }
+  state.friendships.splice(index, 1);
+  appendAudit('friend.delete', id, 'success', 'deleted=true', req);
+  saveState();
+  return send(res, 200, { success: true, deleted: true, friendId: id, overview: adminOverview() });
+}
+
+function deleteAdminFriendRequests(req, res, body) {
+  body = body && typeof body === 'object' ? body : {};
+  expireFriendRequests();
+  if (body.allResolved === true || body.resolved === true) {
+    let deleted = 0;
+    let skippedPending = 0;
+    state.friendRequests = state.friendRequests.filter((request) => {
+      if (request.status === 'pending') {
+        skippedPending += 1;
+        return true;
+      }
+      deleted += 1;
+      return false;
+    });
+    appendAudit('friend_request.delete', 'all_resolved', 'success', 'deleted=' + deleted + ' skippedPending=' + skippedPending, req);
+    saveState();
+    return send(res, 200, {
+      success: true,
+      allResolved: true,
+      deleted,
+      skippedPending,
+      overview: adminOverview(),
+    });
+  }
+  const id = adminIdText(body.requestId !== undefined ? body.requestId : body.id);
+  if (!id) {
+    return adminAuditAndFail(req, res, 'friend_request.delete', 'invalid', 'failed', 'invalid requestId', '好友申请 ID 无效', 400);
+  }
+  const index = state.friendRequests.findIndex((r) => r.id === id);
+  if (index < 0) {
+    return adminAuditAndFail(req, res, 'friend_request.delete', id, 'failed', 'friend request not found', '好友申请不存在', 404);
+  }
+  const request = state.friendRequests[index];
+  if (request.status === 'pending') {
+    return adminAuditAndFail(req, res, 'friend_request.delete', id, 'denied', 'pending friend request', '待处理好友申请不能删除，请先拒绝或取消', 409);
+  }
+  state.friendRequests.splice(index, 1);
+  appendAudit('friend_request.delete', id, 'success', 'status=' + request.status, req);
+  saveState();
+  return send(res, 200, { success: true, deleted: true, requestId: id, overview: adminOverview() });
+}
+
+function deleteAdminTrustRequests(req, res, body) {
+  body = body && typeof body === 'object' ? body : {};
+  expireTrustRequests();
+  if (body.allFinished === true || body.finished === true) {
+    let deleted = 0;
+    let skippedPending = 0;
+    state.trustRequests = state.trustRequests.filter((request) => {
+      if (request.status === 'pending') {
+        skippedPending += 1;
+        return true;
+      }
+      deleted += 1;
+      return false;
+    });
+    appendAudit('trust_request.delete', 'all_finished', 'success', 'deleted=' + deleted + ' skippedPending=' + skippedPending, req);
+    saveState();
+    return send(res, 200, {
+      success: true,
+      allFinished: true,
+      deleted,
+      skippedPending,
+      overview: adminOverview(),
+    });
+  }
+  const id = adminIdText(body.requestId !== undefined ? body.requestId : body.id);
+  if (!id) {
+    return adminAuditAndFail(req, res, 'trust_request.delete', 'invalid', 'failed', 'invalid requestId', '信任请求 ID 无效', 400);
+  }
+  const index = state.trustRequests.findIndex((r) => r.id === id);
+  if (index < 0) {
+    return adminAuditAndFail(req, res, 'trust_request.delete', id, 'failed', 'trust request not found', '信任请求不存在', 404);
+  }
+  const request = state.trustRequests[index];
+  if (request.status === 'pending') {
+    return adminAuditAndFail(req, res, 'trust_request.delete', id, 'denied', 'pending trust request', '待处理信任请求不能删除，请先处理或取消', 409);
+  }
+  state.trustRequests.splice(index, 1);
+  appendAudit('trust_request.delete', id, 'success', 'status=' + request.status, req);
+  saveState();
+  return send(res, 200, { success: true, deleted: true, requestId: id, overview: adminOverview() });
+}
+
+function shareCodeIsActive(share) {
+  const expires = Date.parse(share.expiresAt);
+  return !share.revokedAt && Number.isFinite(expires) && expires > Date.now();
+}
+
+function deleteAdminShares(req, res, body) {
+  body = body && typeof body === 'object' ? body : {};
+  if (body.allInactive === true || body.inactive === true) {
+    let deleted = 0;
+    let skippedActive = 0;
+    for (const [id, share] of Object.entries(state.shareCodes)) {
+      if (shareCodeIsActive(share)) {
+        skippedActive += 1;
+        continue;
+      }
+      delete state.shareCodes[id];
+      deleted += 1;
+    }
+    appendAudit('share.delete', 'all_inactive', 'success', 'deleted=' + deleted + ' skippedActive=' + skippedActive, req);
+    saveState();
+    return send(res, 200, {
+      success: true,
+      allInactive: true,
+      deleted,
+      skippedActive,
+      overview: adminOverview(),
+    });
+  }
+  const id = adminIdText(body.shareId !== undefined ? body.shareId : body.id);
+  if (!id) {
+    return adminAuditAndFail(req, res, 'share.delete', 'invalid', 'failed', 'invalid shareId', '分享码 ID 无效', 400);
+  }
+  const share = state.shareCodes[id];
+  if (!share) {
+    return adminAuditAndFail(req, res, 'share.delete', '#' + id.slice(0, 12), 'failed', 'share not found', '分享码不存在', 404);
+  }
+  if (shareCodeIsActive(share)) {
+    return adminAuditAndFail(req, res, 'share.delete', String(share.codePrefix || '') + ' (#' + id.slice(0, 12) + ')', 'denied', 'active share', '分享码仍然有效，请先撤销', 409);
+  }
+  delete state.shareCodes[id];
+  appendAudit(
+    'share.delete',
+    String(share.codePrefix || '') + ' (#' + id.slice(0, 12) + ')',
+    'success',
+    share.revokedAt ? 'status=revoked' : 'status=expired',
+    req,
+  );
+  saveState();
+  return send(res, 200, {
+    success: true,
+    deleted: true,
+    shareId: id,
+    codePrefix: share.codePrefix || '',
+    overview: adminOverview(),
+  });
+}
+
+function trimAdminAudit(req, res, body) {
+  body = body && typeof body === 'object' ? body : {};
+  const keep = Number(body.keep);
+  if (!Number.isInteger(keep) || keep < 1 || keep > AUDIT_LIMIT) {
+    return adminAuditAndFail(req, res, 'audit.trim', 'audit', 'failed', 'invalid keep', 'keep 必须为 1–' + AUDIT_LIMIT + ' 的整数', 400);
+  }
+  const before = state.audit.length;
+  const retainPrior = Math.max(0, keep - 1);
+  if (retainPrior === 0) {
+    state.audit = [];
+  } else if (state.audit.length > retainPrior) {
+    state.audit = state.audit.slice(-retainPrior);
+  }
+  const removed = before - state.audit.length;
+  appendAudit('audit.trim', 'audit', 'success', 'keep=' + keep + ' removed=' + removed, req);
+  saveState();
+  return send(res, 200, {
+    success: true,
+    keep,
+    removed,
+    auditEntries: state.audit.length,
+    overview: adminOverview(),
+  });
+}
+
 function serveAdminPage(res) {
   if (!adminToken) return fail(res, '管理后台未启用：未配置管理令牌', 503);
   let html;
@@ -983,6 +1480,30 @@ async function handleAdmin(req, res, url) {
     case '/api/admin/shares/revoke':
       if (req.method !== 'POST') return fail(res, '仅支持 POST', 405);
       return revokeAdminShare(req, res, body);
+    case '/api/admin/devices/delete':
+      if (req.method !== 'POST') return fail(res, '仅支持 POST', 405);
+      return deleteAdminDevices(req, res, body);
+    case '/api/admin/keys/delete':
+      if (req.method !== 'POST') return fail(res, '仅支持 POST', 405);
+      return deleteAdminKeys(req, res, body);
+    case '/api/admin/friends/delete':
+      if (req.method !== 'POST') return fail(res, '仅支持 POST', 405);
+      return deleteAdminFriend(req, res, body);
+    case '/api/admin/friend-requests/delete':
+      if (req.method !== 'POST') return fail(res, '仅支持 POST', 405);
+      return deleteAdminFriendRequests(req, res, body);
+    case '/api/admin/trust-requests':
+      if (req.method !== 'GET') return fail(res, '仅支持 GET', 405);
+      return send(res, 200, adminTrustRequestsList());
+    case '/api/admin/trust-requests/delete':
+      if (req.method !== 'POST') return fail(res, '仅支持 POST', 405);
+      return deleteAdminTrustRequests(req, res, body);
+    case '/api/admin/shares/delete':
+      if (req.method !== 'POST') return fail(res, '仅支持 POST', 405);
+      return deleteAdminShares(req, res, body);
+    case '/api/admin/audit/trim':
+      if (req.method !== 'POST') return fail(res, '仅支持 POST', 405);
+      return trimAdminAudit(req, res, body);
     case '/api/admin/audit':
       if (req.method !== 'GET') return fail(res, '仅支持 GET', 405);
       return send(res, 200, adminAuditList(url.searchParams.get('limit')));
@@ -1047,9 +1568,8 @@ async function handle(req, res) {
     if (!verifySignature(publicKey, ch.challenge, String(body.signature || ''))) {
       return fail(res, '设备签名校验失败');
     }
-    if (state.keys[keyHash] && state.keys[keyHash].status === 'revoked') {
-      return fail(res, '该激活 Key 已被吊销', 403);
-    }
+    const policyErr = activationKeyPolicyError(keyHash);
+    if (policyErr) return fail(res, policyErr.error, policyErr.code);
     // Revoked records are audit history only; a device that unbound can be
     // activated again with the same Key or a different Key.
     let existingToken = null;
@@ -1061,7 +1581,7 @@ async function handle(req, res) {
     if (existingToken && state.devices[existingToken].accountKey !== keyHash) {
       return fail(res, '该设备已绑定到其他激活 Key', 409);
     }
-    ensureKeyRecordForActivation(key, nowIso());
+    if (!state.keys[keyHash]) ensureKeyRecordForActivation(key, nowIso());
     const token = existingToken || crypto.randomBytes(32).toString('hex');
     const username = `self-${key.slice(4, 12)}`;
     const device = {

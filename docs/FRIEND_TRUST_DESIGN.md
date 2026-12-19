@@ -121,7 +121,7 @@
 
 ### 6.1 多 Key 账号
 
-- `FR-1` 同一激活服务支持任意数量合法格式的 `GX1-<64 hex>` Key；每把 Key 对应独立账号。
+- `FR-1` 同一激活服务支持管理员登记的 `GX1-<64 hex>` Key；每把 Key 对应独立账号。默认严格激活模式：仅 `state.keys` 中已登记且未吊销的 Key 可激活，未登记或已吊销 Key 在激活接口返回 403 且不会自动登记。仅当显式设置 `GULLIX_ACTIVATION_ALLOW_UNREGISTERED_KEYS=1` 时，才允许任意合法格式 Key 激活并自动登记（兼容/紧急开关，生产默认关闭）。
 - `FR-2` 不同账号设备列表互不可见，除非建立好友关系。
 - `FR-3` 同 Key 设备仍自动加入白名单。
 
@@ -191,7 +191,7 @@
 | `POST /api/device/unbind` | 解除当前设备与激活 Key 的绑定（设备记录标记 `revoked` + `revokedAt`，旧 token 失效；见 7.5） |
 | `POST /api/device/account-peers` | 同账号设备列表（同 Key 自动白名单来源） |
 
-> 设备解绑/切换 Key：`/api/device/unbind` 使用与其他设备接口相同的四字段设备证明。成功后该设备所有有效 token 标记 `status: "revoked"` 并记录 `revokedAt`（审计保留），相关 `pending` 信任请求标记 `canceled`；`account-peers` 与 `friend/devices` 不再返回该设备，旧 token 的 challenge/validate/好友/信任请求后续均返回 401。`/api/device/activate` 在查找已有设备绑定时忽略 `revoked` 记录，因此同一设备公钥可用相同或新激活 Key 重新激活；未解绑时直接换绑其它 Key 仍返回 409。账号级好友关系、待处理好友申请、分享码与拉黑记录保留。客户端通过 `gullix-init --account unbind` 调用，成功后删除本地 `config/account.json`，失败不删除本地凭据。
+> 设备解绑/切换 Key：`/api/device/unbind` 使用与其他设备接口相同的四字段设备证明。成功后该设备所有有效 token 标记 `status: "revoked"` 并记录 `revokedAt`（审计保留），相关 `pending` 信任请求标记 `canceled`；`account-peers` 与 `friend/devices` 不再返回该设备，旧 token 的 challenge/validate/好友/信任请求后续均返回 401。`/api/device/activate` 在查找已有设备绑定时忽略 `revoked` 记录，因此同一设备公钥可用相同或新的**已登记且未吊销**激活 Key 重新激活（严格模式下未登记/已吊销 Key 返回 403）；未解绑时直接换绑其它 Key 仍返回 409。账号级好友关系、待处理好友申请、分享码与拉黑记录保留。客户端通过 `gullix-init --account unbind` 调用，成功后删除本地 `config/account.json`，失败不删除本地凭据。
 
 ### 7.2 好友接口（新增）
 
@@ -228,10 +228,25 @@
 ### 7.5 认证与安全
 
 - 所有请求必须通过设备签名挑战校验；不信任前端传入的 `publicKey` 未经签名验证。
-- 激活 Key 不在接口响应中返回；服务端只保存 Key 的哈希或等价索引。
+- 激活 Key 不在接口响应中返回；服务端只保存 Key 的哈希或等价索引。严格模式下仅已登记且未吊销的 Key 可激活，未登记/已吊销返回 403 且不自动登记；兼容开关 `GULLIX_ACTIVATION_ALLOW_UNREGISTERED_KEYS=1` 才恢复自动登记。
 - 分享码使用至少 128 位随机数，只保存哈希，默认 7 天过期，可设一次性。
-- 限流：按 IP/设备/账号限制好友申请、分享码创建、信任请求频率（例如每设备每分钟 10 次）。
+- 限流：公开接口按 token 哈希 / publicKey / 客户端 IP，管理认证失败按客户端 IP（好友申请、分享码、信任请求沿用现有公开限流与业务校验）。默认不信任任何代理头（使用 socket 对端地址）；仅当 `GULLIX_TRUST_PROXY=1` 且对端 IP 属于 `GULLIX_TRUSTED_PROXIES`（默认回环 `127.0.0.1,::1`）时，优先使用 `X-Real-IP`，否则取 `X-Forwarded-For` 最后一跳，忽略客户端伪造的前置项；非可信对端或非法头回退 socket 地址。
 - 拉黑与撤销立即生效，相关待处理请求批量置为 `canceled`。
+
+### 7.6 管理端清理接口
+
+在既有 Bearer 管理认证与审计体系下，新增以下清理/删除接口（均返回最新 `overview` 统计）：
+
+- `GET /api/admin/trust-requests`：返回信任请求 ID、状态、设备名称/公钥前缀、账号 ID/用户名、备注与时间；不下发完整公钥。
+- `POST /api/admin/devices/delete`：按 `id/publicKeyHash/publicKey/publicKeyPrefix` 或 `{allRevoked:true}` 删除已撤销设备记录；目标公钥仍有 active 记录时单删 409，批量跳过含 active 记录的混合组并返回 `skippedActive`。
+- `POST /api/admin/keys/delete`：按 `hash/id/keyHash` 或 `{allRevoked:true}` 删除已撤销 Key 记录；Key 仍为 active 或仍关联 active 设备时拒绝 409；已删除的已撤销 Key 不会被后续保存复活。
+- `POST /api/admin/friends/delete`：按 `friendId` 删除好友关系，立即从双方好友列表与设备可见列表移除。
+- `POST /api/admin/friend-requests/delete`：按 `requestId` 或 `{allResolved:true}` 删除已处理/已过期/拒绝的好友申请；pending 单删 409，批量跳过 pending。
+- `POST /api/admin/trust-requests/delete`：按 `requestId` 或 `{allFinished:true}` 删除已结束（accepted/accepted_once/rejected/blocked/expired/canceled）记录；pending 单删 409，批量跳过 pending。
+- `POST /api/admin/shares/delete`：按 `shareId` 或 `{allInactive:true}` 删除已撤销/已过期分享码；仍有效单删 409，批量保留有效记录。
+- `POST /api/admin/audit/trim`：`{keep: 1..500}` 裁剪审计至最近 N 条（含本次 `audit.trim`）；默认不自动清理。
+
+删除规则：单目标成功 200、不存在 404、active/pending/有效记录 409、参数无效 400；批量清理幂等 200（重复调用删除 0）。删除动作写入审计，目标仅用前缀/哈希摘要/ID，不写完整设备公钥、激活 Key、token 或分享码。删除 Key 不会级联删除历史 revoked 设备记录，删除设备也不会级联删除好友或请求记录。
 
 ---
 
@@ -373,7 +388,7 @@ MVP 可继续使用 JSON 文件 + 原子重命名，但建议直接使用 SQLite
 - 激活 Key 仅作为账号组凭据；服务端存哈希；不通过接口回显。
 - 好友/分享只暴露设备名称、公钥、最后在线时间；不暴露 token、PassKey、设备地址、订阅服务内容。
 - 好友申请/信任请求需要目标明确确认；拒绝不泄漏更多信息。
-- 限流、审计：记录关键操作（好友申请、同意、信任、拉黑、撤销）日志，保留时间可配置。
+- 限流、审计：记录关键操作（好友申请、同意、信任、拉黑、撤销、管理端清理/裁剪）日志，保留时间可配置；管理端清理只能删除已撤销/已结束/失效记录，默认不自动清空活动数据或审计（审计裁剪需显式调用 API，保留最近 1–500 条）。
 - 设备解绑/吊销（`/api/device/unbind`）后：该设备 token 记录标记 `revoked` + `revokedAt`，旧 token 的 challenge/validate/好友/信任接口后续均返回 401；待处理信任请求标记 `canceled`；`account-peers` 与好友设备可见列表移除该设备；同一设备公钥可用相同或新激活 Key 重新激活。账号级好友关系/分享码/黑名单保留；已有连接需手动断开（后续可加撤销即断开）。
 - 服务端故障不影响已建立的节点连接与白名单；仅影响好友发现、激活校验和待处理请求同步。
 

@@ -144,7 +144,7 @@
     <section id="overview" class="stats-grid"></section>
 
     <section class="card">
-      <div class="section-head"><h2>激活 Key</h2><span class="muted">兼容既有任意 GX1 Key；管理员生成的 Key 会登记并可按哈希吊销</span></div>
+      <div class="section-head"><h2>激活 Key</h2><span class="muted">默认严格模式：仅管理员登记且未吊销的 Key 可激活；管理员生成的 Key 会登记并可按哈希吊销/删除</span><button id="cleanupKeysBtn" class="danger small" type="button">清理全部已撤销 Key</button></div>
       <form id="createKeyForm" class="inline-form">
         <input id="keyLabel" maxlength="80" placeholder="标签（可选，例如：家庭组 / 团队）">
         <button type="submit">生成新 Key</button>
@@ -159,7 +159,7 @@
     </section>
 
     <section class="card">
-      <div class="section-head"><h2>设备</h2><span class="muted">吊销设备会使其全部 token 失效并取消相关待处理信任请求</span></div>
+      <div class="section-head"><h2>设备</h2><span class="muted">吊销设备会使其全部 token 失效并取消相关待处理信任请求；active 设备不可删除</span><button id="cleanupDevicesBtn" class="danger small" type="button">清理全部已撤销设备</button></div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>名称</th><th>公钥前缀</th><th>账号</th><th>状态</th><th>Key 状态 / 前缀</th><th>最后在线</th><th>好友 / 信任</th><th>操作</th></tr></thead>
@@ -169,25 +169,35 @@
     </section>
 
     <section class="card">
-      <div class="section-head"><h2>好友与好友申请</h2></div>
+      <div class="section-head"><h2>好友与好友申请</h2><span class="muted">删除好友关系会立即从双方列表移除；待处理好友申请需先拒绝/取消</span><button id="cleanupFriendRequestsBtn" class="danger small" type="button">清理已处理好友申请</button></div>
       <h3>好友关系</h3>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>用户 A</th><th>用户 B</th><th>账号 ID</th><th>来源</th><th>创建时间</th></tr></thead>
+          <thead><tr><th>用户 A</th><th>用户 B</th><th>账号 ID</th><th>好友 ID</th><th>来源</th><th>创建时间</th><th>操作</th></tr></thead>
           <tbody id="friendshipsBody"></tbody>
         </table>
       </div>
       <h3>好友申请</h3>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>申请人</th><th>目标</th><th>来源设备</th><th>状态</th><th>创建时间</th><th>过期时间</th></tr></thead>
+          <thead><tr><th>申请人</th><th>目标</th><th>来源设备</th><th>请求 ID</th><th>状态</th><th>创建时间</th><th>过期时间</th><th>操作</th></tr></thead>
           <tbody id="friendRequestsBody"></tbody>
         </table>
       </div>
     </section>
 
     <section class="card">
-      <div class="section-head"><h2>分享码</h2><span class="muted">仅显示前缀，不显示完整分享码</span></div>
+      <div class="section-head"><h2>信任请求</h2><span class="muted">待处理请求不可删除；已结束记录可清理</span><button id="cleanupTrustRequestsBtn" class="danger small" type="button">清理已结束信任请求</button></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>请求 ID</th><th>发起设备</th><th>目标设备</th><th>状态</th><th>备注</th><th>创建时间</th><th>处理时间</th><th>操作</th></tr></thead>
+          <tbody id="trustRequestsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head"><h2>分享码</h2><span class="muted">仅显示前缀，不显示完整分享码；已撤销/已过期记录可删除</span><button id="cleanupSharesBtn" class="danger small" type="button">清理失效分享码</button></div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>前缀</th><th>账号</th><th>状态</th><th>使用次数</th><th>过期时间</th><th>吊销时间</th><th>操作</th></tr></thead>
@@ -197,7 +207,11 @@
     </section>
 
     <section class="card">
-      <div class="section-head"><h2>审计日志</h2><span class="muted">最近管理操作（最多保留 500 条）</span></div>
+      <div class="section-head"><h2>审计日志</h2><span class="muted">最近管理操作（最多保留 500 条）；默认不自动清理</span></div>
+      <form id="trimAuditForm" class="inline-form">
+        <input id="auditKeepInput" type="number" min="1" max="500" value="100" aria-label="保留最近审计条数">
+        <button type="submit" class="danger small">裁剪审计（保留最近 N 条）</button>
+      </form>
       <div class="table-wrap">
         <table>
           <thead><tr><th>时间</th><th>操作</th><th>目标摘要</th><th>结果</th><th>详情</th><th>来源 IP</th></tr></thead>
@@ -307,7 +321,7 @@
   }
 
   function clearRows() {
-    ['keysBody', 'devicesBody', 'friendshipsBody', 'friendRequestsBody', 'sharesBody', 'auditBody'].forEach(function (id) {
+    ['keysBody', 'devicesBody', 'friendshipsBody', 'friendRequestsBody', 'trustRequestsBody', 'sharesBody', 'auditBody'].forEach(function (id) {
       $(id).textContent = '';
     });
     $('overview').textContent = '';
@@ -325,7 +339,9 @@
       ['待处理信任请求', data.pendingTrustRequests],
       ['活跃分享码', data.activeShareCodes],
       ['拉黑记录', data.blocks],
-      ['审计条数', data.auditEntries]
+      ['审计条数', data.auditEntries],
+      ['Key 策略', data.strictKeys === false ? '兼容未登记' : '仅已登记'],
+      ['可信代理', data.trustProxy ? '已启用' : '未启用']
     ];
     var box = $('overview');
     box.textContent = '';
@@ -365,7 +381,13 @@
           });
         }));
       } else {
-        action.textContent = '—';
+        action.appendChild(actionButton('删除记录', 'danger', function () {
+          if (!window.confirm('确定删除已撤销 Key 记录 ' + key.prefix + '？该操作只清理已撤销记录，不可恢复。')) return;
+          runAction(async function () {
+            await api('/api/admin/keys/delete', { method: 'POST', body: { hash: key.hash } });
+            setMessage('已删除已撤销 Key 记录 ' + key.prefix, false);
+          });
+        }));
       }
       tr.appendChild(action);
       body.appendChild(tr);
@@ -404,7 +426,13 @@
           });
         }));
       } else {
-        action.textContent = '—';
+        action.appendChild(actionButton('删除记录', 'danger', function () {
+          if (!window.confirm('确定删除已撤销设备记录 ' + device.name + '（公钥前缀 ' + device.publicKeyPrefix + '）？仅可删除已撤销且无 active 记录的设备。')) return;
+          runAction(async function () {
+            await api('/api/admin/devices/delete', { method: 'POST', body: { id: device.id } });
+            setMessage('已删除已撤销设备记录 ' + device.name, false);
+          });
+        }));
       }
       tr.appendChild(action);
       body.appendChild(tr);
@@ -426,14 +454,24 @@
       tr.appendChild(cell(f.userA + ' / ' + f.accountA));
       tr.appendChild(cell(f.userB + ' / ' + f.accountB));
       tr.appendChild(cell(f.accountA + ' ↔ ' + f.accountB));
+      tr.appendChild(cell(f.friendId || f.id));
       tr.appendChild(cell(f.source));
       tr.appendChild(cell(formatTime(f.createdAt)));
+      var action = document.createElement('td');
+      action.appendChild(actionButton('删除好友关系', 'danger', function () {
+        if (!window.confirm('确定删除好友关系 ' + (f.userA + ' ↔ ' + f.userB) + '？删除后双方好友列表和设备列表立即移除，不可恢复。')) return;
+        runAction(async function () {
+          var result = await api('/api/admin/friends/delete', { method: 'POST', body: { friendId: f.friendId || f.id } });
+          setMessage('已删除好友关系（当前剩余 ' + result.overview.friendships + ' 条）', false);
+        });
+      }));
+      tr.appendChild(action);
       body.appendChild(tr);
     });
     if (!(data.friendships || []).length) {
       var tr = document.createElement('tr');
       var td = cell('暂无好友关系');
-      td.colSpan = 5;
+      td.colSpan = 7;
       tr.appendChild(td);
       body.appendChild(tr);
     }
@@ -444,17 +482,67 @@
       tr.appendChild(cell(r.fromUsername + ' / ' + r.fromAccountId));
       tr.appendChild(cell(r.toUsername + ' / ' + r.toAccountId));
       tr.appendChild(cell((r.fromDeviceName || '未知设备') + ' / ' + r.fromDevicePublicKeyPrefix));
+      tr.appendChild(cell(r.requestId || r.id));
       tr.appendChild(tdNode(statusBadge(r.status)));
       tr.appendChild(cell(formatTime(r.createdAt)));
       tr.appendChild(cell(formatTime(r.expiresAt)));
+      var action = document.createElement('td');
+      if (r.status === 'pending') {
+        action.textContent = '—';
+      } else {
+        action.appendChild(actionButton('删除记录', 'danger', function () {
+          if (!window.confirm('确定删除该已处理好友申请（' + (r.requestId || r.id) + '）？待处理申请不允许直接删除。')) return;
+          runAction(async function () {
+            await api('/api/admin/friend-requests/delete', { method: 'POST', body: { requestId: r.requestId || r.id } });
+            setMessage('已删除好友申请记录', false);
+          });
+        }));
+      }
+      tr.appendChild(action);
       reqBody.appendChild(tr);
     });
     if (!(data.friendRequests || []).length) {
       var tr2 = document.createElement('tr');
       var td2 = cell('暂无好友申请');
-      td2.colSpan = 6;
+      td2.colSpan = 8;
       tr2.appendChild(td2);
       reqBody.appendChild(tr2);
+    }
+  }
+
+  function renderTrustRequests(data) {
+    var body = $('trustRequestsBody');
+    body.textContent = '';
+    (data.trustRequests || []).forEach(function (r) {
+      var tr = document.createElement('tr');
+      tr.appendChild(cell(r.requestId || r.id));
+      tr.appendChild(cell((r.fromUsername || '—') + ' / ' + (r.fromDeviceName || '未知设备') + ' / ' + (r.fromDeviceKeyPrefix || '')));
+      tr.appendChild(cell((r.toUsername || '—') + ' / ' + (r.toDeviceName || '未知设备') + ' / ' + (r.toDeviceKeyPrefix || '')));
+      tr.appendChild(tdNode(statusBadge(r.status)));
+      tr.appendChild(cell(r.note || '—', 'wrap'));
+      tr.appendChild(cell(formatTime(r.createdAt)));
+      tr.appendChild(cell(formatTime(r.respondedAt)));
+      var action = document.createElement('td');
+      if (r.status === 'pending') {
+        action.textContent = '—';
+      } else {
+        action.appendChild(actionButton('删除记录', 'danger', function () {
+          if (!window.confirm('确定删除已结束信任请求（' + (r.requestId || r.id) + '）？待处理请求不可删除。')) return;
+          runAction(async function () {
+            await api('/api/admin/trust-requests/delete', { method: 'POST', body: { requestId: r.requestId || r.id } });
+            setMessage('已删除已结束信任请求', false);
+          });
+        }));
+      }
+      tr.appendChild(action);
+      body.appendChild(tr);
+    });
+    if (!(data.trustRequests || []).length) {
+      var tr = document.createElement('tr');
+      var td = cell('暂无信任请求');
+      td.colSpan = 8;
+      tr.appendChild(td);
+      body.appendChild(tr);
     }
   }
 
@@ -479,7 +567,13 @@
           });
         }));
       } else {
-        action.textContent = '—';
+        action.appendChild(actionButton('删除记录', 'danger', function () {
+          if (!window.confirm('确定删除已失效分享码记录 ' + share.codePrefix + '？仅可删除已撤销或已过期记录。')) return;
+          runAction(async function () {
+            await api('/api/admin/shares/delete', { method: 'POST', body: { shareId: share.shareId } });
+            setMessage('已删除已失效分享码记录 ' + share.codePrefix, false);
+          });
+        }));
       }
       tr.appendChild(action);
       body.appendChild(tr);
@@ -521,6 +615,7 @@
       api('/api/admin/keys'),
       api('/api/admin/devices'),
       api('/api/admin/friends'),
+      api('/api/admin/trust-requests'),
       api('/api/admin/shares'),
       api('/api/admin/audit?limit=100')
     ]);
@@ -528,8 +623,9 @@
     renderKeys(results[1]);
     renderDevices(results[2]);
     renderFriends(results[3]);
-    renderShares(results[4]);
-    renderAudit(results[5]);
+    renderTrustRequests(results[4]);
+    renderShares(results[5]);
+    renderAudit(results[6]);
   }
 
   async function runAction(action) {
@@ -587,6 +683,61 @@
     sessionStorage.removeItem(STORAGE_KEY);
     clearRows();
     showLogin('');
+  });
+
+  $('cleanupKeysBtn').addEventListener('click', function () {
+    if (!window.confirm('确定删除全部已撤销 Key 记录？仍为 active 的 Key 不会受影响。')) return;
+    runAction(async function () {
+      var result = await api('/api/admin/keys/delete', { method: 'POST', body: { allRevoked: true } });
+      setMessage('已清理已撤销 Key ' + result.deletedKeys + ' 个' + (result.skippedActive ? '，跳过关联 active 设备的 Key ' + result.skippedActive + ' 个' : ''), false);
+    });
+  });
+
+  $('cleanupDevicesBtn').addEventListener('click', function () {
+    if (!window.confirm('确定删除全部已撤销设备记录？仍有 active 记录的公钥会整体跳过。')) return;
+    runAction(async function () {
+      var result = await api('/api/admin/devices/delete', { method: 'POST', body: { allRevoked: true } });
+      setMessage('已清理已撤销设备 ' + result.deletedDevices + ' 个（记录 ' + result.deletedRecords + ' 条）' + (result.skippedActive ? '，跳过 active 设备 ' + result.skippedActive + ' 个' : ''), false);
+    });
+  });
+
+  $('cleanupFriendRequestsBtn').addEventListener('click', function () {
+    if (!window.confirm('确定删除全部已处理/已过期好友申请？待处理申请会保留。')) return;
+    runAction(async function () {
+      var result = await api('/api/admin/friend-requests/delete', { method: 'POST', body: { allResolved: true } });
+      setMessage('已清理好友申请 ' + result.deleted + ' 条' + (result.skippedPending ? '，跳过待处理 ' + result.skippedPending + ' 条' : ''), false);
+    });
+  });
+
+  $('cleanupTrustRequestsBtn').addEventListener('click', function () {
+    if (!window.confirm('确定删除全部已结束信任请求？待处理请求会保留。')) return;
+    runAction(async function () {
+      var result = await api('/api/admin/trust-requests/delete', { method: 'POST', body: { allFinished: true } });
+      setMessage('已清理信任请求 ' + result.deleted + ' 条' + (result.skippedPending ? '，跳过待处理 ' + result.skippedPending + ' 条' : ''), false);
+    });
+  });
+
+  $('cleanupSharesBtn').addEventListener('click', function () {
+    if (!window.confirm('确定删除全部已撤销/已过期分享码记录？仍有效的分享码会保留。')) return;
+    runAction(async function () {
+      var result = await api('/api/admin/shares/delete', { method: 'POST', body: { allInactive: true } });
+      setMessage('已清理失效分享码 ' + result.deleted + ' 个' + (result.skippedActive ? '，保留有效 ' + result.skippedActive + ' 个' : ''), false);
+    });
+  });
+
+  $('trimAuditForm').addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (busy) return;
+    var keep = Number($('auditKeepInput').value);
+    if (!Number.isInteger(keep) || keep < 1 || keep > 500) {
+      setMessage('保留条数需为 1–500 的整数', true);
+      return;
+    }
+    if (!window.confirm('确定裁剪审计日志，仅保留最近 ' + keep + ' 条（含本次裁剪审计）？此操作不可恢复。')) return;
+    runAction(async function () {
+      var result = await api('/api/admin/audit/trim', { method: 'POST', body: { keep: keep } });
+      setMessage('已裁剪审计：移除 ' + result.removed + ' 条，当前 ' + result.auditEntries + ' 条', false);
+    });
   });
 
   $('createKeyForm').addEventListener('submit', function (event) {
