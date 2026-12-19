@@ -495,8 +495,8 @@ extension _Dialogs on _GullixShellState {
       toast(
         changed
             ? c.tr(
-                '账号服务地址已保存。可能需要重新激活设备，现有数据不会清空。',
-                'Account service address saved. You may need to re-activate this device; existing data is kept.',
+                '账号服务地址已保存。可能需要重新激活设备并重启核心以应用新地址，现有数据不会清空。',
+                'Account service address saved. You may need to re-activate this device and restart the core to apply the new address; existing data is kept.',
               )
             : c.tr('账号服务地址未变化', 'Account service address unchanged'),
       );

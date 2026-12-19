@@ -376,6 +376,7 @@ abstract class CoreGateway {
   bool get coreAutoStartSupported;
   bool get coreStartedBySystem;
   Future<void> setCoreAutoStart(bool enabled);
+  Future<void> syncAccountServiceUrl(String? custom);
   String get dataDirectory;
   bool get usesCustomLighthouse;
   LighthouseStatus? get customLighthouse;

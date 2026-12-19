@@ -1647,10 +1647,13 @@ extension _Pages on _GullixShellState {
               const Divider(),
               settingRow(
                 Icons.minimize_rounded,
-                c.tr('关闭窗口后留在托盘', 'Keep running in the system tray'),
                 c.tr(
-                  '继续保持设备连接与服务运行',
-                  'Keep device connections and services running',
+                  '关闭窗口后留在托盘（核心仍独立运行，可在设置中手动停止核心）',
+                  'Keep running in the tray after closing the window (the core keeps running independently and can be stopped manually in settings)',
+                ),
+                c.tr(
+                  '关闭窗口仅隐藏到托盘；关闭窗口或退出客户端只关闭 GUI，不会停止核心',
+                  'Closing the window only hides it to the tray; closing the window or quitting the client closes only the GUI and never stops the core',
                 ),
                 Switch(
                   value: c.closeToTray,

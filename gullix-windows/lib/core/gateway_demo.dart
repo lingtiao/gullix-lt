@@ -97,6 +97,9 @@ class DemoGateway implements CoreGateway {
       throw UnsupportedError('演示模式不支持核心开机自启动');
     }
   }
+
+  @override
+  Future<void> syncAccountServiceUrl(String? custom) async {}
   @override
   String get dataDirectory => '浏览器演示 · 不读写真实核心配置';
   @override

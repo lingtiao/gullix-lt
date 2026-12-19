@@ -199,7 +199,7 @@ class AppController extends ChangeNotifier {
     await _prefs?.setString('language', language);
   }
 
-  bool closeToTray = true, autoStart = false;
+  bool closeToTray = false, autoStart = false;
   bool startCoreOnLaunch = true;
   bool coreAutoStart = false;
   bool autoConnectSameAccount = true;
@@ -390,7 +390,7 @@ class AppController extends ChangeNotifier {
         _prefs!.getString(accountServiceUrlPreference) ?? '',
       );
       accountServiceUrl = customAccountUrl.isEmpty ? null : customAccountUrl;
-      closeToTray = _prefs!.getBool('closeToTray') ?? true;
+      closeToTray = _prefs!.getBool('closeToTray') ?? false;
       autoStart = _prefs!.getBool('autoStart') ?? false;
       startCoreOnLaunch = _prefs!.getBool('startCoreOnLaunch') ?? true;
       coreAutoStart = _prefs!.getBool('coreAutoStart') ?? false;
@@ -419,6 +419,11 @@ class AppController extends ChangeNotifier {
       favorites.addAll(_prefs!.getStringList('favorites') ?? []);
       await gateway.discover();
       if (_disposed) return;
+      try {
+        await gateway.syncAccountServiceUrl(accountServiceUrl);
+      } catch (_) {
+        // 偏好已持久化；镜像配置文件写入失败不阻止客户端启动。
+      }
       if (coreAutoStart && gateway.coreAutoStartSupported) {
         try {
           await gateway.setCoreAutoStart(true);
@@ -639,6 +644,11 @@ class AppController extends ChangeNotifier {
         await prefs.setString(accountServiceUrlPreference, next);
       }
     }
+    try {
+      await gateway.syncAccountServiceUrl(next);
+    } catch (_) {
+      // 偏好已保存；镜像配置文件写入失败不影响设置本身。
+    }
     if (!_disposed) notifyListeners();
     return changed;
   }
@@ -686,6 +696,11 @@ class AppController extends ChangeNotifier {
 
   Future<void> chooseExisting() async {
     await gateway.chooseExisting();
+    try {
+      await gateway.syncAccountServiceUrl(accountServiceUrl);
+    } catch (_) {
+      // 新数据目录不可写时保留当前设置。
+    }
     if (coreAutoStart && gateway.coreAutoStartSupported) {
       await gateway.setCoreAutoStart(true);
     }

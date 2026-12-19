@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gullix_desktop/main.dart';
+import 'package:gullix_desktop/core/account_service.dart';
 import 'package:gullix_desktop/core/controller.dart';
 import 'package:gullix_desktop/core/core_autostart.dart';
 import 'package:gullix_desktop/core/gateway_demo.dart';
+import 'package:gullix_desktop/core/gateway_native.dart';
 import 'package:gullix_desktop/core/models.dart';
 import 'package:gullix_desktop/core/release.dart';
 
@@ -32,6 +34,7 @@ class LifecycleGateway extends DemoGateway {
       restartCalls = 0,
       chooseExistingCalls = 0;
   final List<bool> autoStartCalls = [];
+  final List<String?> accountUrlSyncCalls = [];
 
   @override
   Map<String, String> get accountPeers => peers;
@@ -86,6 +89,11 @@ class LifecycleGateway extends DemoGateway {
       throw StateError('unsupported');
     }
     autoStartCalls.add(enabled);
+  }
+
+  @override
+  Future<void> syncAccountServiceUrl(String? custom) async {
+    accountUrlSyncCalls.add(custom);
   }
 
   @override
@@ -212,7 +220,7 @@ void main() {
     expect(controller.startCoreOnLaunch, isTrue);
     expect(controller.autoConnectSameAccount, isTrue);
     expect(controller.coreAutoStart, isFalse);
-    expect(controller.closeToTray, isTrue);
+    expect(controller.closeToTray, isFalse);
     expect(gateway.spawnCalls, 1);
     await controller.shutdown();
 
@@ -301,6 +309,88 @@ void main() {
     expect(reopened.coreAutoStart, isFalse);
     expect(reopenedGateway.autoStartCalls, [true, false]);
     expect(prefs.getBool('coreAutoStart'), isFalse);
+  });
+
+  test('closing the window exits the GUI by default', () async {
+    SharedPreferences.setMockInitialValues({'startCoreOnLaunch': false});
+    final gateway = LifecycleGateway()..running = true;
+    final controller = AppController(gateway);
+    addTearDown(controller.shutdown);
+    await controller.initialize();
+    expect(controller.closeToTray, isFalse);
+    expect(gateway.accountUrlSyncCalls, [null]);
+  });
+
+  test('a previously saved tray preference is preserved', () async {
+    SharedPreferences.setMockInitialValues({
+      'startCoreOnLaunch': false,
+      'closeToTray': true,
+    });
+    final gateway = LifecycleGateway()..running = true;
+    final controller = AppController(gateway);
+    addTearDown(controller.shutdown);
+    await controller.initialize();
+    expect(controller.closeToTray, isTrue);
+  });
+
+  test('account service changes sync the data directory mirror file', () async {
+    SharedPreferences.setMockInitialValues({
+      'startCoreOnLaunch': false,
+      accountServiceUrlPreference: 'https://active.example.com',
+    });
+    final gateway = LifecycleGateway()..running = true;
+    final controller = AppController(gateway);
+    addTearDown(controller.shutdown);
+    await controller.initialize();
+    expect(gateway.accountUrlSyncCalls, ['https://active.example.com']);
+
+    await controller.setAccountServiceUrl('https://portal.example.com/');
+    expect(gateway.accountUrlSyncCalls.last, 'https://portal.example.com');
+    await controller.chooseExisting();
+    expect(gateway.accountUrlSyncCalls.last, 'https://portal.example.com');
+
+    await controller.setAccountServiceUrl('');
+    expect(gateway.accountUrlSyncCalls.last, isNull);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString(accountServiceUrlPreference), isNull);
+    await controller.chooseExisting();
+    expect(gateway.accountUrlSyncCalls.last, isNull);
+  });
+
+  test('native gateway mirrors the account service address for the launcher', () async {
+    SharedPreferences.setMockInitialValues({});
+    final directory = await Directory.systemTemp.createTemp('gullix-account-url-');
+    addTearDown(() async {
+      try {
+        await directory.delete(recursive: true);
+      } catch (_) {}
+    });
+    final gateway = NativeGateway(
+      directoryOverride: directory.path,
+      requireActivation: false,
+      enableLighthouses: false,
+    );
+    addTearDown(gateway.dispose);
+    await gateway.discover();
+    final mirror = File(
+      '${directory.path}${Platform.pathSeparator}config'
+      '${Platform.pathSeparator}account-service-url',
+    );
+
+    await gateway.syncAccountServiceUrl('https://active.lt12138.top/');
+    expect(await mirror.exists(), isTrue);
+    expect(await mirror.readAsString(), 'https://active.lt12138.top\n');
+
+    await gateway.syncAccountServiceUrl('https://portal.example.com');
+    expect(await mirror.readAsString(), 'https://portal.example.com\n');
+
+    await gateway.syncAccountServiceUrl(null);
+    expect(await mirror.exists(), isFalse);
+
+    await gateway.syncAccountServiceUrl('https://active.lt12138.top');
+    expect(await mirror.exists(), isTrue);
+    await gateway.syncAccountServiceUrl('');
+    expect(await mirror.exists(), isFalse);
   });
 
   test('core auto-start registrar creates an elevated interactive logon task', () async {
@@ -431,6 +521,10 @@ void main() {
     expect(find.text('本地核心'), findsOneWidget);
     expect(find.text('运行中 · 独立运行'), findsOneWidget);
     expect(find.textContaining('关闭 Gullix 客户端不会停止核心'), findsOneWidget);
+    expect(
+      find.text('关闭窗口后留在托盘（核心仍独立运行，可在设置中手动停止核心）'),
+      findsOneWidget,
+    );
 
     final stop = find.widgetWithText(OutlinedButton, '停止核心');
     await tester.ensureVisible(stop);

@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../generated/core_grpc/core_api.pbgrpc.dart' as rpc;
 import 'account_service.dart';
+import 'account_service_storage.dart';
 import 'core_autostart.dart';
 import 'models.dart';
 import 'lighthouse_health.dart';
@@ -408,6 +409,10 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
       throw StateError('无法结束由本客户端启动的核心进程');
     }
   }
+
+  @override
+  Future<void> syncAccountServiceUrl(String? custom) =>
+      syncAccountServiceUrlFile(_directory, custom);
 
   @override
   Future<void> setCoreAutoStart(bool enabled) async {
