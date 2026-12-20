@@ -141,7 +141,7 @@ jobs:
           if [ -f "$log" ]; then
             echo "--- iOS build log tail ---"
             tail -120 "$log"
-            grep -E "error:|error |fatal|FAILED|The following build commands failed|No such file|not found" "$log" | tail -60 | while IFS= read -r line; do
+            grep -inE "error|failed|fatal|not found|no such file|cannot|unable|warning: " "$log" | tail -40 | while IFS= read -r line; do
               line=${line//'%'/'%25'}
               echo "::error::${line}"
             done
