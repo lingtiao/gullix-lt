@@ -94,9 +94,7 @@ func run(managed bool, clockNotBefore int64) (startupCode string, err error) {
 		}
 		if m := JettyNat.GetManager(); m != nil {
 			m.Cancel()
-			if m.QUICTransport != nil {
-				_ = m.QUICTransport.Close()
-			}
+			m.CloseQUICTransport()
 		}
 		logger.Sugar.Info("核心引擎已停止")
 	}()

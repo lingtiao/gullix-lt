@@ -270,6 +270,9 @@ func unitMatchesDataDir(state UnitState, dataDir string) bool {
 	if err != nil {
 		want = dataDir
 	}
+	if abs, err := filepath.Abs(configured); err == nil {
+		configured = abs
+	}
 	return filepath.Clean(configured) == filepath.Clean(want)
 }
 

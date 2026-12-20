@@ -55,6 +55,19 @@ func GetManager() *NatInfoManager {
 	return NatInfoMgr
 }
 
+// CloseQUICTransport closes the QUIC endpoint and its owned UDP socket
+// synchronously so failed startup paths release the listen port before returning.
+func (m *NatInfoManager) CloseQUICTransport() {
+	if m == nil || m.QUICTransport == nil {
+		return
+	}
+	transport := m.QUICTransport
+	_ = transport.Close()
+	if transport.Conn != nil {
+		_ = transport.Conn.Close()
+	}
+}
+
 func CreatManager(config *AppConfig) (*NatInfoManager, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
@@ -77,9 +90,7 @@ func CreatManager(config *AppConfig) (*NatInfoManager, error) {
 		if m.Cancel != nil {
 			m.Cancel()
 		}
-		if m.QUICTransport != nil {
-			_ = m.QUICTransport.Close()
-		}
+		m.CloseQUICTransport()
 		SetManager(previous)
 		return nil, err
 	}

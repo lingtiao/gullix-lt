@@ -51,9 +51,7 @@ func Load(ctx context.Context, cancel context.CancelFunc) (wge *sync.WaitGroup, 
 	engine.InitEngine(m)
 	if err := engine.StartGRPCServer(ctx, &wg, m, appCfg.Common.CoreGRPCAddr, "./config/control-cert.pem"); err != nil {
 		m.Cancel()
-		if m.QUICTransport != nil {
-			_ = m.QUICTransport.Close()
-		}
+		m.CloseQUICTransport()
 		JettyNat.SetManager(nil)
 		return nil, &StartupError{StartupControlInterface, fmt.Errorf("核心控制接口启动失败: %w", err)}
 	}
