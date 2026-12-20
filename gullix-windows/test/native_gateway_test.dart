@@ -1,9 +1,25 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gullix_desktop/core/gateway_native.dart';
 import 'package:gullix_desktop/core/models.dart';
+
+Future<void> deleteTempDirectory(Directory directory) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  while (true) {
+    try {
+      if (await directory.exists()) {
+        await directory.delete(recursive: true);
+      }
+      return;
+    } on FileSystemException {
+      if (DateTime.now().isAfter(deadline)) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
+}
 
 void main() {
   test(
@@ -155,7 +171,7 @@ void main() {
         )) {
           throw StateError('Unexpected temporary directory');
         }
-        await directory.delete(recursive: true);
+        await deleteTempDirectory(directory);
       }
     },
     skip: Platform.environment['GULLIX_NATIVE_SMOKE'] != '1',
@@ -264,6 +280,11 @@ void main() {
       } finally {
         await incoming?.cancel();
         for (final gateway in clients.reversed) {
+          try {
+            if (gateway.ownsProcess) {
+              await gateway.stop();
+            }
+          } catch (_) {}
           await gateway.dispose();
         }
         final resolved = await root.resolveSymbolicLinks();
@@ -273,7 +294,7 @@ void main() {
         )) {
           throw StateError('Unexpected temporary directory');
         }
-        await root.delete(recursive: true);
+        await deleteTempDirectory(root);
       }
     },
     skip: Platform.environment['GULLIX_NATIVE_SMOKE'] != '1',
