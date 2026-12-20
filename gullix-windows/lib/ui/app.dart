@@ -49,8 +49,6 @@ class _GullixShellState extends State<GullixShell> {
   Color get ink => dark ? const Color(0xFFE7EDF8) : const Color(0xFF202B42);
   bool _showingConnectionRequest = false;
   bool _coreStartupDialogScheduled = false;
-  Future<ReleaseInfo>? _releaseCheck;
-  ReleaseInfo? _pendingUpdate;
   bool _showingUpdate = false;
 
   @override
@@ -60,7 +58,6 @@ class _GullixShellState extends State<GullixShell> {
     c.addListener(_scheduleCoreStartupDialog);
     _scheduleConnectionRequest();
     _scheduleCoreStartupDialog();
-    if (!kIsWeb && !c.gateway.demo) unawaited(_checkForUpdatesAtStartup());
   }
 
   @override
@@ -68,7 +65,6 @@ class _GullixShellState extends State<GullixShell> {
     super.didChangeDependencies();
     if (ModalRoute.isCurrentOf(context) == true) {
       _scheduleCoreStartupDialog();
-      _scheduleUpdateDialog();
     }
   }
 
@@ -112,7 +108,6 @@ class _GullixShellState extends State<GullixShell> {
       _showingConnectionRequest = false;
       if (mounted) {
         _scheduleConnectionRequest();
-        _scheduleUpdateDialog();
       }
     }
   }

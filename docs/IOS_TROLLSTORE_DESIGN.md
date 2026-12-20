@@ -1,0 +1,184 @@
+# Gullix iOS / TrollStore 设计方案
+
+适用环境：**越狱 iPhone / iPad + TrollStore 2，iOS 14–16.6.1（实际以测试设备为准）**。  
+目标：在**不加入 Apple Developer Program**、不依赖 App Store / TestFlight 签名的前提下，通过 TrollStore 安装可用的无签名 IPA，并最终在真机上使用 Gullix TUN 组网能力。
+
+> 当前仓库没有 `ios/` 工程；本文件先确定架构和分阶段路线，不把“未签名壳”当成可用客户端。
+
+## 1. 现状与约束
+
+- Flutter 客户端目录名为 `gullix-windows`，当前只有 `android / linux / macos / windows / web` 平台，没有 `ios/`。
+- 现有核心运行方式：
+  - 桌面端：`gateway_native.dart` 通过 `Process.start('gullix-core')` 启动独立进程，再连接 `127.0.0.1:9000` gRPC。
+  - Android：核心编译为 PIE 后作为 `libgullix_core.so` 放入 `nativeLibraryDir`，由 `CoreService.kt` 用 `ProcessBuilder(... --managed)` 启动；`GullixVpnService` 用 `VpnService.Builder.establish()` 取 TUN fd，经 `vpn.sock` 的 `SCM_RIGHTS` 交给核心（`tun/platform_android.go`）。
+  - iOS **不允许 App 启动子进程或执行自带可执行文件**，也没有 `VpnService`；因此 Android/桌面的启动方式不能直接复用。
+- 核心根 `main.go` 是 `package main`，包含 `--data-dir / --no-pause / --managed` 参数、`os.Exit`、信号监听和 `GULLIX_CORE_READY` stdout 协议，需要拆成可嵌入库。
+- `tun.Device` 接口很薄（`Read / Write / Close / Name`），适合做 iOS 包桥接。
+- 当前 macOS TUN 依赖 utun/privileged helper（`tun/OpenTun_darwin.go`、`mac_helper_darwin.go`）；iOS 沙箱不能直接创建 utun，应改用 NetworkExtension 的 `NEPacketTunnelProvider.packetFlow`。
+- 自动路由管理器（`jetty_nat/route_manager.go`）通过 `routeOps` 调 `ip`/`netsh`；iOS 上无这些命令，也不能枚举系统路由表。
+- Flutter 3.47.6 模板默认 `IPHONEOS_DEPLOYMENT_TARGET = 15.0`，需先确认设备是否 iOS 15+；若设备是 iOS 14.x，需要另行评估旧版 Flutter/Xcode 或最低版本约束。
+- TrollStore 解决的是**安装与代码签名校验**，不解决上述运行载体、TUN、路由和 Flutter 工程缺失问题；但不需要 Apple Developer 账号、证书或 provisioning profile。
+
+## 2. 方案选择
+
+### 方案 A（推荐）：Packet Tunnel Extension + 内嵌 Go 核心
+
+- 使用 iOS 原生 `NetworkExtension` 的 `NEPacketTunnelProvider` 作为承载核心的 Extension 进程。
+- Go 核心以静态库 / XCFramework（`c-archive` 或 `gomobile bind`）嵌入 Extension，不再启动子进程。
+- Swift `packetFlow` 与 Go `tun.Device` 通过进程内 socketpair 或 C 回调桥接。
+- App 通过 `NETunnelProviderManager` 启动/停止 VPN；通过 loopback gRPC（或 App Group Unix socket / `sendProviderMessage`）与 Extension 内核心通信。
+- 优点：符合 iOS 正规网络扩展生命周期，后台可保持隧道；UI/核心协议复用现有 gRPC；无需越狱私有权限即可工作（前提是 TrollStore 能安装带 NetworkExtension entitlement 的 appex）。
+- 待真机验证：TrollStore 安装的未签名/自签 IPA 是否允许带 `com.apple.developer.networking.networkextension` 的 appex 正常启动并弹出 VPN 权限提示。
+
+### 方案 B（备选/越狱专用）：越狱权限直跑核心 + utun
+
+- 给 TrollStore App 写入 `platform-application` / 关闭沙箱类 entitlements，把 iOS 版 Go 核心作为 App 内可执行文件启动，直接创建 utun/路由。
+- 优点：可能绕过 NetworkExtension 权限与 Extension 通信限制，更接近 Android 模式。
+- 风险：强依赖越狱环境与 entitlements 是否被 amfid/内核接受；iOS 后台存活、utun 权限、路由/网络沙箱、不同越狱工具差异大；不宜作为首选。只有在方案 A 的 TrollStore entitlement 实测失败时再做小范围 PoC。
+
+**默认按方案 A 推进**；Phase 0 真机验证不通过时再评估方案 B。
+
+## 3. 方案 A 架构
+
+~~~text
+Gullix iOS App（Flutter Runner）
+  ├─ 现有 UI / Dart 控制层（新增 Platform.isIOS 分支）
+  ├─ iOS Native 插件（MethodChannel）
+  │    ├─ NETunnelProviderManager：安装 VPN 配置 / startVPNTunnel / stopVPNTunnel / 状态
+  │    ├─ sendProviderMessage：轻量控制或连通性探测
+  │    └─ App Group 路径 / Keychain 访问
+  └─ gRPC 127.0.0.1:9000（复用 core_api.proto；若沙箱限制改用 App Group Unix Socket）
+        │
+        ▼
+Packet Tunnel Extension：GullixTunnel.appex（NEPacketTunnelProvider）
+  ├─ 内嵌 Go 核心库（无子进程）
+  │    ├─ 复用 QUIC / gRPC / 权限 / 自动路由策略 / peer-permissions
+  │    ├─ tun/platform_ios.go：socketpair 实现的 tun.Device
+  │    └─ routeOps(ios)：把共享 LAN 列表映射为 includedRoutes
+  └─ Swift PacketBridge：
+       packetFlow.readPackets → socketpair → Go tun.Device.Read
+       Go tun.Device.Write → socketpair → packetFlow.writePackets
+~~~
+
+### 3.1 Extension 与 Bundle
+
+- App Bundle ID：沿用现有体系 `top.t2t.gullix.gullixDesktop`。
+- Extension Bundle ID：`top.t2t.gullix.gullixDesktop.tunnel`。
+- Extension 类型：`com.apple.networkextension.packet-tunnel`，Principal Class 为 `PacketTunnelProvider`。
+- Extension entitlement：
+  - `com.apple.developer.networking.networkextension = [packet-tunnel-provider]`；
+  - 如需 App/Extension 共享身份与配置：App Group（例如 `group.top.t2t.gullix`），在 IPA 中写入对应 entitlement，并以真机验证 TrollStore 是否接受；
+  - App 侧同样写入 Network Extensions entitlement，确保 `NETunnelProviderManager` 保存与启动 VPN 配置时通过系统检查。
+- TrollStore 安装方式：未签名 IPA（`Payload/Gullix.app` 内含 `PlugIns/GullixTunnel.appex`）；在 macOS runner 上用 `codesign --force --sign - --entitlements ...` 或 `ldid -S...` 写入 ad-hoc 签名与 entitlements，再用 TrollStore 安装。
+
+### 3.2 Go 核心库化
+
+- 新增 `corelib`（或等价库包），提供：
+  - `Start(opts) error / Stop()`；
+  - `opts`：数据目录、配置文件路径、gRPC 地址、可控日志输出、TUN 回调/fd、生命周期通知；
+  - 不再在库模式下调用 `os.Exit`、信号注册、stdout `GULLIX_CORE_READY`；由 Swift 调用方控制生命周期与日志。
+- 原根 `main.go` 改为薄封装（桌面/Android 继续使用 `cmd/gullix-core` 或原入口），保证现有测试与构建不变。
+- 使用 `GOOS=ios GOARCH=arm64 CGO_ENABLED=1` 在 macOS runner + Xcode 工具链下构建 `c-archive` / XCFramework；先在 Xcode 工程中链接并导出启动/停止 C 函数。
+- 现有包基本可复用：`engine`、`jetty_nat`、`load`、`tun`、`account`；必须新增 iOS 构建 tag 文件，避免编译 macOS utun/helper 与 `os/exec` 路径。
+
+### 3.3 iOS TUN 数据面
+
+- `tun/platform_ios.go`（构建 tag 为 iOS）实现 `tun.Device`：
+  - Extension 创建 `socketpair(AF_UNIX, SOCK_DGRAM)`（或同等进程内数据通道），一端交给 Go，封装为 `iosTunDevice` 的 `Read/Write/Close/Name`；
+  - Swift `PacketBridge` 从 `packetFlow.readPackets` 取原始 IPv4 包写入对端 fd；从 fd 读出 Go 写出的包交给 `packetFlow.writePackets`；
+  - 不使用 macOS utun 的 4 字节地址族头；需验证 packetFlow 的包边界与 MTU（建议 PoC 只处理 IPv4，MTU 默认 1500，保留 IPv6 禁用来避免误路由）。
+- `tun.OpenTun` 在 iOS 上改为返回此 `iosTunDevice`；`tun.Ready()` 与权限检查改为查询 Extension/VPN 状态。
+- `HostManager`：iOS 不允许写 `/etc/hosts`，`AddHost/RemoveHost` 在 iOS 上做空操作；UI/日志不要依赖主机名别名，直接使用虚拟 IP 或节点名。
+
+### 3.4 路由与 `NEPacketTunnelNetworkSettings`
+
+iOS 不能执行 `ip route`，也不能读取完整系统路由表；需要单独的 `routeOps` 实现：
+
+- 虚拟网卡配置：
+  - `NEPacketTunnelNetworkSettings(tunnelRemoteAddress:)`；
+  - `NEIPv4Settings`：地址为本机虚拟 IP（如 `10.240.0.x`），子网掩码 `255.255.255.0`；
+  - `includedRoutes` = `10.240.0.0/24`（Gullix 虚拟网段）+ 已被授权且 advertised 的共享 LAN CIDR；
+  - **不得**添加默认路由 `0.0.0.0/0`，不配置 WAN/全流量出口；不设置 DNS（避免 DNS 泄漏/劫持）。
+- 动态更新：
+  - 核心收到网关共享网段广告、权限变化、auto_route 开关变化、共享配置移除时，计算新的 includedRoutes 列表；
+  - Extension 在需要时重新调用 `setTunnelNetworkSettings` 应用新路由；变更期间不结束隧道。
+- `routeOps`（iOS）：
+  - `AddRoute / DeleteRoute` 维护虚拟路由集合，不调用外部命令；
+  - `ListInterfaceNetworks / ListRouteNetworks` 返回虚拟网段与自身路由（不做系统路由枚举）；
+  - 冲突检测只能覆盖：保留/默认/自网段、其他 peer 已管理路由、includedRoutes 内部重叠；无法检测与 iOS 本机其他网络的冲突，需在 UI 状态中明确说明；
+  - `auto_route=false` 时移除共享 LAN 的 includedRoutes（仅保留虚拟网段或按产品规则处理）；手动编辑路由在 iOS 上无系统命令入口，可先不提供或由 UI 管理虚拟 includedRoutes。
+- 关闭 TUN / 停止 VPN：Extension 停止、释放 packetFlow/socketpair、核心 Stop；下次启动重新评估路由。
+
+### 3.5 App ↔ Extension 与管控面
+
+- 首次使用：App 通过 `NETunnelProviderManager` 创建 `NETunnelProviderProtocol`，设置 `providerBundleIdentifier = top.t2t.gullix.gullixDesktop.tunnel`，`serverAddress = "Gullix"`；保存后调用 `startVPNTunnel()`，系统弹出 VPN 配置授权提示。
+- 核心运行位置：推荐由 Extension 持有唯一 Go 核心实例，保证 App 挂起后 QUIC/TUN 仍存活；TUN 未开启时是否允许仅运行核心需 PoC 验证：
+  - 优先方案：App 启动时即启动 Packet Tunnel Extension（此时可只用 `10.240.0.0/24`，不安装 LAN 路由），让核心常驻；TUN 开关只控制是否捕获/处理 LAN 路由；
+  - 若 iOS 不允许无隧道设置常驻，则明确产品行为：关闭 TUN 即停止核心/连接（与桌面不同），在 UI 中提示。
+- 控制面候选：
+  1. **Loopback gRPC**（首选）：核心在 Extension 内监听 `127.0.0.1:9000`；App 侧 Dart gRPC 客户端改写连接地址即可复用全部 API；需要 PoC 验证 iOS Extension↔App 回环访问。
+  2. **App Group Unix Domain Socket**：用共享容器内 UDS 传递 gRPC/HTTP2 或自定义桥；Dart gRPC 需确认 UDS 支持，必要时用原生代理。
+  3. **`sendProviderMessage`**：用于启动/停止/状态/Ping 等少量控制，不承载全部 gRPC 方法。
+- 状态显示：App 使用 `NETunnelProviderManager.connection.status` + 核心返回的 TUN/路由状态；VPN 未授权、Extension 未启动、旧版本核心等错误需明确提示。
+
+### 3.6 身份、配置与数据
+
+- 数据目录：使用 App Group 共享容器（如 `Library/Application Support/Gullix`），存放 `config/core.ini`、`peer-permissions.json`、`gateway-settings.json`、缓存与日志。
+- 私钥保护：核心身份私钥文件使用 iOS Data Protection（至少 `NSFileProtectionCompleteUnlessOpen` 或 Keychain 包装；PoC 阶段先验证 App Group 权限）。
+- 不修改系统 `/etc/hosts`、不请求系统级 root 文件；TUN 设置由 Extension 管理。
+- 账户激活/HTTPS、灯塔发现与现有账户服务 URL 逻辑复用 Go 核心；网络权限与 ATS 配置按 iOS 要求声明（随 PoC 验证）。
+
+### 3.7 Flutter 客户端改造
+
+- 用 `flutter create --platforms=ios` 生成标准 `ios/` 工程（Flutter 3.47 使用 `UIScene`/`SceneDelegate`，沿用生成的 `AppDelegate.swift` + `SceneDelegate.swift`）。
+- 新增 Swift 原生插件/通道（如 `gullix/ios`）：
+  - `vpnStatus` / `startVpn` / `stopVpn` / `sendProviderMessage` / `dataDir`；
+  - 不暴露任何密钥到日志或 UI。
+- Dart `NativeGateway` 增加 `Platform.isIOS` 分支：
+  - 不再走 `Process.start`；改为向原生插件查询 VPN/核心状态，再连接 gRPC；
+  - `gateway.demo` 行为、`coreAutoStartSupported`、`ownsProcess` 等按 iOS 语义调整；
+  - UI 在 iOS 上复用现有设备/权限/自动路由页面；不显示桌面安装程序/更新提示。
+- 测试：Dart 单元/Widget 测试用 fake gateway 覆盖 iOS 分支；真机需要实际 VPN 授权与 Extension 通信。
+
+## 4. TrollStore 打包与分发
+
+- 构建机：GitHub Actions `macos-15` runner（安装 Flutter 3.47.6 + Xcode 工具链；无需 Apple 签名证书）。
+- 构建步骤：
+  1. `flutter pub get`；
+  2. Ruby `xcodeproj` 脚本在 `Runner.xcodeproj` 中新增 `GullixTunnel` app-extension target（含 `NetworkExtension.framework`、Info.plist、entitlements、Embed App Extensions copy phase）；
+  3. `flutter build ios --release --no-codesign -t <entry>` 或 xcodebuild archive（无签名）；
+  4. 后处理：为 Extension/App 写入 entitlements（`codesign --force --sign - --entitlements ...` 或 `ldid -S...`），签名内嵌 framework；
+  5. 打包 `Payload/Gullix.app` → `Gullix-26.3.0-ios-trollstore-poc.ipa`，生成 `.sha256`，上传 GitHub Release 与 Actions artifact；
+  6. 真机用 TrollStore 安装 IPA；检查 VPN 权限弹窗、Extension 启动、Ping 返回。
+- 注意：
+  - TrollStore 能绕过普通安装签名，但 **NetworkExtension entitlement 是否被系统接受、appex 是否能启动仍需真机实测**；
+  - 若 TrollStore 下 Extension 无法启动，记录具体错误并评估方案 B（越狱直跑），不得把 UI 壳宣称为可用；
+  - IPA 目标最低 iOS 版本随 Flutter 工程（当前模板为 15.0）；用户设备若为 iOS 14.x，需要单独确认降级方案。
+
+## 5. 分阶段路线与验收
+
+| 阶段 | 内容 | 交付/验收 |
+| --- | --- | --- |
+| Phase 0：TrollStore PoC 壳 | Flutter iOS Runner + 最小 `GullixTunnel` Extension + `NETunnelProviderManager` 启停 + `sendProviderMessage` Ping + 无签名 IPA 打包上传 | 用户用 TrollStore 真机安装成功；能弹出 VPN 权限；Extension 启动并 Ping 通；确认 NetworkExtension entitlement 在设备上可用/或明确失败原因 |
+| Phase 1：Go 核心库化与 iOS 适配 | 抽取 `corelib`、删除库模式 `os.Exit`/信号依赖、新增 `tun/platform_ios.go`、`routeOps(ios)`、构建 XCFramework、单元/交叉编译回归 | Go 全部既有测试通过；macOS runner 产出可链接 XCFramework；基础 QUIC/gRPC 在 Extension 内启动；socketpair 收发测试包 |
+| Phase 2：Flutter App 集成 | iOS Native 插件、`NativeGateway` iOS 分支、App Group/身份/配置、VPN 授权与状态 UI、auto_route/权限页面复用 | 真机 App 可启动核心、创建/导入身份、连接另一节点；TUN 开启后可 ping 虚拟 IP/共享 LAN；关闭/重连清理路由 |
+| Phase 3：稳定性与发布 | 后台存活、网络切换、路由更新、旧核心/错误提示、TrollStore IPA 发布到 GitHub Release、文档/手工验收指南 | 真机 E2E（iPhone↔Linux/Windows/OpenWrt 节点）通过；异常退出/重连可恢复；无默认路由/WAN 泄漏；记录已知限制 |
+
+## 6. 风险与待确认项
+
+1. **TrollStore + NetworkExtension**：TrollStore 安装无签名 IPA 时，带 `packet-tunnel-provider` entitlement 的 appex 是否被 `nesessionmanager` 接受；如不接受，需方案 B 或越狱插件/LaunchDaemon 方案。
+2. **App↔Extension 通信**：loopback gRPC 在 iOS Extension/容器 App 间的可用性与端口冲突；不支持时需 App Group UDS 或原生代理。
+3. **后台与生命周期**：Extension 在锁屏/切后台时的存活、QUIC 长连接、iOS 对 VPN 扩展内存/CPU 限制；纯核心常驻（未真正建立 TUN）是否需要系统允许。
+4. **包桥接**：`packetFlow` 原始 IP 包与 Go `tun.Device` 的包边界、MTU、IPv6 处理；socketpair 缓冲与丢包行为。
+5. **路由语义**：iOS 不能枚举/修改系统路由表，冲突检测能力弱于 Linux/Windows；`auto_route` 与手动路由的 UI 语义需产品确认。
+6. **Flutter/iOS 版本**：Flutter 3.47 默认 iOS 15.0；用户设备实际 iOS 版本（14–16.6.1 中具体哪一版）决定最低版本与构建链。
+7. **加密合规与审核**：如未来上 App Store 需声明加密与 VPN 用途；纯 TrollStore 分发则绕过商店审核，但仍需保证本地安全（私钥保护、日志脱敏）。
+
+## 7. 下一步
+
+先执行 **Phase 0**：产出最小 TrollStore PoC 无签名 IPA（仅验证安装/NetworkExtension 权限/Extension 启动与通信），在用户 iPhone 上验证通过后，再进入 Phase 1 的核心库化与 TUN 数据面实现。
+
+需要用户提供/确认：
+- 设备 iOS 具体版本与越狱类型（Dopamine / palera1n rootless/rootful / 其他）及 TrollStore 版本；
+- 是否能配合安装 PoC IPA、授权 VPN 配置并回报错误日志/截图；
+- 如 Phase 0 失败，是否接受测试方案 B（越狱直跑 + utun）。

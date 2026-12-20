@@ -132,11 +132,9 @@ func runScreen(ctx context.Context, s tcell.Screen, dir, binary, version string,
 	if m.prefs.AutoStart && m.id.key != "" {
 		m.invoke("start", nil, false)
 	}
-	m.checkUpdate(false)
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for !m.quit {
-		m.showPendingUpdate()
 		m.draw(s)
 		select {
 		case <-ctx.Done():

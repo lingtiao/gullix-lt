@@ -120,10 +120,9 @@ class AccountPeersDemoGateway extends DemoGateway {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   testWidgets(
-    'startup update shows the release notes while the core is offline',
+    'startup does not check for updates or show an update prompt',
     (tester) async {
       final controller = AppController(UninitializedGateway());
-      final check = Completer<ReleaseInfo>();
       var calls = 0;
       await controller.initialize();
       addTearDown(controller.shutdown);
@@ -132,25 +131,18 @@ void main() {
           controller: controller,
           loadRelease: () {
             calls++;
-            return check.future;
+            return Future.value(
+              const ReleaseInfo('9999.1', notes: '修复设备发现\n新增组网设置'),
+            );
           },
         ),
       );
       await tester.pumpAndSettle();
-      expect(calls, 1);
+      expect(calls, 0);
       expect(controller.connected, isFalse);
       expect(find.text('发现新版本'), findsNothing);
-
-      check.complete(const ReleaseInfo('9999.1', notes: '修复设备发现\n新增组网设置'));
-      await tester.pumpAndSettle();
-      expect(find.text('发现新版本'), findsOneWidget);
-      expect(find.textContaining('9999.1'), findsOneWidget);
-      expect(find.text('修复设备发现\n新增组网设置'), findsOneWidget);
-      expect(find.text('官网下载'), findsOneWidget);
-      await tester.tap(find.text('关闭'));
-      await tester.pumpAndSettle();
-      expect(find.text('发现新版本'), findsNothing);
-      expect(calls, 1);
+      expect(find.text('检查更新'), findsNothing);
+      expect(find.byType(AlertDialog), findsNothing);
       await tester.pumpWidget(const SizedBox());
       await tester.runAsync(controller.shutdown);
     },

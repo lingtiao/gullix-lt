@@ -1,53 +1,12 @@
 part of 'app.dart';
 
 extension _UpdateDialogs on _GullixShellState {
-  Future<void> _checkForUpdatesAtStartup() async {
-    final check = _releaseCheck = Future.sync(widget.loadRelease);
-    try {
-      final release = await check;
-      if (mounted && !_showingUpdate && release.newer) {
-        _pendingUpdate = release;
-        _scheduleUpdateDialog();
-      }
-    } on Exception {
-      // Startup checks are silent when the release service is unavailable.
-    } finally {
-      if (identical(_releaseCheck, check)) _releaseCheck = null;
-    }
-  }
-
-  void _scheduleUpdateDialog() {
-    if (_pendingUpdate == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final release = _pendingUpdate;
-      if (!mounted ||
-          release == null ||
-          _showingConnectionRequest ||
-          _showingUpdate ||
-          ModalRoute.of(context)?.isCurrent != true) {
-        return;
-      }
-      _pendingUpdate = null;
-      unawaited(_showUpdate(Future.value(release), automatic: true));
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
-  }
-
   Future<void> checkForUpdates() {
     if (_showingUpdate) return Future.value();
-    final pending = _pendingUpdate;
-    _pendingUpdate = null;
-    return _showUpdate(
-      pending == null
-          ? _releaseCheck ?? Future.sync(widget.loadRelease)
-          : Future.value(pending),
-    );
+    return _showUpdate(Future.sync(widget.loadRelease));
   }
 
-  Future<void> _showUpdate(
-    Future<ReleaseInfo> check, {
-    bool automatic = false,
-  }) async {
+  Future<void> _showUpdate(Future<ReleaseInfo> check) async {
     _showingUpdate = true;
     try {
       final download = await showDialog<bool>(
@@ -59,11 +18,7 @@ extension _UpdateDialogs on _GullixShellState {
             final available = release != null && release.newer;
             return AlertDialog(
               scrollable: true,
-              title: Text(
-                automatic
-                    ? c.tr('发现新版本', 'Update available')
-                    : c.tr('检查更新', 'Check for updates'),
-              ),
+              title: Text(c.tr('检查更新', 'Check for updates')),
               content: SizedBox(
                 width: 480,
                 child: Column(
