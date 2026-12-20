@@ -45,7 +45,10 @@ jobs:
 
       - name: Build no-codesign iOS app
         working-directory: gullix-windows
-        run: flutter build ios --release --no-codesign --no-pub -t lib/main_ios_poc.dart
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter build ios --release --no-codesign --no-pub -t lib/main_ios_poc.dart 2>&1 | tee "$RUNNER_TEMP/ios-build.log"
 
       - name: Sign, verify, and package TrollStore PoC IPA
         working-directory: gullix-windows
@@ -129,3 +132,19 @@ jobs:
             --jq '.assets[].name' | grep -Fx "$IPA_NAME"
           gh release view v26.3.0 --repo "$GITHUB_REPOSITORY" --json assets \
             --jq '.assets[].name' | grep -Fx "$IPA_NAME.sha256"
+
+      - name: Report failure details
+        if: failure()
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/ios-build.log"
+          if [ -f "$log" ]; then
+            echo "--- iOS build log tail ---"
+            tail -120 "$log"
+            grep -E "error:|error |fatal|FAILED|The following build commands failed|No such file|not found" "$log" | tail -60 | while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              echo "::error::${line}"
+            done
+          else
+            echo "::error::iOS build failed before creating a build log"
+          fi

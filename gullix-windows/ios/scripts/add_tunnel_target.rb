@@ -53,16 +53,32 @@ if runner_group
   end
 end
 
-def ensure_system_framework(target, framework_name)
+def ensure_system_framework(project, target, framework_name)
   existing = target.frameworks_build_phase.files.any? do |build_file|
     ref = build_file.file_ref
     ref && ref.path && ref.path.end_with?("#{framework_name}.framework")
   end
-  target.add_system_framework(framework_name) unless existing
+  return if existing
+
+  frameworks_group = project.frameworks_group
+  ref = frameworks_group.children.find do |child|
+    child.respond_to?(:path) && child.path && child.path.end_with?("#{framework_name}.framework")
+  end
+  unless ref
+    # Do not let xcodeproj's add_system_framework embed a version-specific
+    # DEVELOPER_DIR path (for example iPhoneOS26.0.sdk). Use SDKROOT so the
+    # project builds with whichever iOS SDK the runner's Xcode provides.
+    ref = frameworks_group.new_file("#{framework_name}.framework")
+    ref.name = "#{framework_name}.framework"
+    ref.path = "System/Library/Frameworks/#{framework_name}.framework"
+    ref.source_tree = 'SDKROOT'
+    ref.last_known_file_type = 'wrapper.framework' if ref.respond_to?(:last_known_file_type=)
+  end
+  target.frameworks_build_phase.add_file_reference(ref, true)
 end
 
-ensure_system_framework(target, 'NetworkExtension')
-ensure_system_framework(runner, 'NetworkExtension')
+ensure_system_framework(project, target, 'NetworkExtension')
+ensure_system_framework(project, runner, 'NetworkExtension')
 
 target.build_configurations.each do |config|
   settings = config.build_settings
