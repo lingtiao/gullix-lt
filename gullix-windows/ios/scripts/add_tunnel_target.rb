@@ -118,5 +118,16 @@ unless embed_phase.files.any? { |build_file| build_file.file_ref == target.produ
   build_file.settings = { 'ATTRIBUTES' => ['RemoveHeadersOnCopy'] } if build_file.respond_to?(:settings=)
 end
 
+# Flutter's "Thin Binary" script phase must run after the extension has been
+# embedded; otherwise Xcode reports a cycle inside Runner.
+thin_index = runner.build_phases.index { |phase| phase.respond_to?(:name) && phase.name == 'Thin Binary' }
+if thin_index
+  embed_index = runner.build_phases.index(embed_phase)
+  if embed_index && embed_index > thin_index
+    runner.build_phases.delete(embed_phase)
+    runner.build_phases.insert(thin_index, embed_phase)
+  end
+end
+
 project.save
 puts "Added GullixTunnel target (#{TUNNEL_BUNDLE_ID}) and embedded it in Runner"
