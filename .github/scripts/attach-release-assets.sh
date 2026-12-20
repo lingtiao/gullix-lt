@@ -59,6 +59,10 @@ attach_package gullix-tui-windows "Gullix-TUI-$RELEASE_VERSION-windows-x86-Setup
 attach_package gullix-tui-linux "Gullix-node-$RELEASE_VERSION-linux-armv7.tar.gz"
 attach_package gullix-v3s-application "gullix-v3s_${RELEASE_VERSION}-${OPKG_REVISION}_v3s_armv7_glibc.ipk"
 attach_package gullix-v3s-application "Gullix-V3S-$RELEASE_VERSION-$OPKG_REVISION-linux-armv7.tar.gz"
+for arch in amd64 arm64 armv7; do
+  attach_package "openwrt-gateway-$arch" "Gullix-Gateway-$RELEASE_VERSION-openwrt-$arch.tar.gz"
+  attach_package "openwrt-gateway-$arch" "Gullix-Gateway-$RELEASE_VERSION-openwrt-$arch.ipk"
+done
 
 if [[ -d artifacts/android-unsigned ]]; then
   echo 'The unsigned Android APK is available in the android-unsigned workflow artifact for signing.' >> "$GITHUB_STEP_SUMMARY"
