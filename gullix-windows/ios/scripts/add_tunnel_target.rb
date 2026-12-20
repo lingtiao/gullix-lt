@@ -1,0 +1,106 @@
+#!/usr/bin/env ruby
+# Adds the GullixTunnel Packet Tunnel app-extension target to Runner.xcodeproj.
+# Requires the xcodeproj gem (installed in the iOS PoC GitHub Actions workflow).
+require 'xcodeproj'
+
+ROOT = File.expand_path('..', __dir__)
+PROJECT_PATH = File.join(ROOT, 'Runner.xcodeproj')
+TUNNEL_DIR = File.join(ROOT, 'GullixTunnel')
+RUNNER_DIR = File.join(ROOT, 'Runner')
+BUNDLE_ID = 'top.t2t.gullix.gullixDesktop'
+TUNNEL_BUNDLE_ID = "#{BUNDLE_ID}.tunnel"
+
+def abort_with(message)
+  warn "add_tunnel_target: #{message}"
+  exit 1
+end
+
+%w[TunnelProvider.swift Info.plist GullixTunnel.entitlements].each do |name|
+  abort_with("missing #{File.join(TUNNEL_DIR, name)}") unless File.file?(File.join(TUNNEL_DIR, name))
+end
+abort_with("missing #{File.join(RUNNER_DIR, 'Runner.entitlements')}") unless File.file?(File.join(RUNNER_DIR, 'Runner.entitlements'))
+abort_with("missing #{PROJECT_PATH}") unless File.directory?(PROJECT_PATH)
+
+project = Xcodeproj::Project.open(PROJECT_PATH)
+if project.targets.any? { |target| target.name == 'GullixTunnel' }
+  puts 'GullixTunnel target already exists; nothing to do'
+  exit 0
+end
+
+runner = project.targets.find { |target| target.name == 'Runner' }
+abort_with('Runner target not found') unless runner
+
+# Add the extension target. Flutter's generated Runner project uses the
+# iOS 15.0 deployment target; keep the extension aligned.
+target = project.new_target(:app_extension, 'GullixTunnel', :ios, '15.0')
+
+# Source group/file reference (path relative to ios/).
+group = project.main_group.find_subpath('GullixTunnel', true)
+group.name = 'GullixTunnel'
+group.path = 'GullixTunnel'
+group.source_tree = '<group>'
+source_ref = group.new_file('TunnelProvider.swift')
+target.add_file_references([source_ref])
+# Show Info.plist and entitlements in Xcode without adding them to Sources.
+group.new_file('Info.plist')
+group.new_file('GullixTunnel.entitlements')
+
+# Runner entitlements file reference.
+runner_group = project.main_group.find_subpath('Runner', false)
+if runner_group
+  unless runner_group.children.any? { |child| child.respond_to?(:path) && child.path == 'Runner.entitlements' }
+    runner_group.new_file('Runner.entitlements')
+  end
+end
+
+def ensure_system_framework(target, framework_name)
+  existing = target.frameworks_build_phase.files.any? do |build_file|
+    ref = build_file.file_ref
+    ref && ref.path && ref.path.end_with?("#{framework_name}.framework")
+  end
+  target.add_system_framework(framework_name) unless existing
+end
+
+ensure_system_framework(target, 'NetworkExtension')
+ensure_system_framework(runner, 'NetworkExtension')
+
+target.build_configurations.each do |config|
+  settings = config.build_settings
+  settings['PRODUCT_BUNDLE_IDENTIFIER'] = TUNNEL_BUNDLE_ID
+  settings['INFOPLIST_FILE'] = 'GullixTunnel/Info.plist'
+  settings['SWIFT_VERSION'] = '5.0'
+  settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+  settings['TARGETED_DEVICE_FAMILY'] = '1,2'
+  settings['GENERATE_INFOPLIST_FILE'] = 'NO'
+  settings['MARKETING_VERSION'] = '26.3.0'
+  settings['CURRENT_PROJECT_VERSION'] = '20'
+  settings['SKIP_INSTALL'] = 'YES'
+  settings['APPLICATION_EXTENSION_API_ONLY'] = 'YES'
+  settings['CODE_SIGN_ENTITLEMENTS'] = 'GullixTunnel/GullixTunnel.entitlements'
+  settings['PRODUCT_NAME'] = '$(TARGET_NAME)'
+  settings['DEFINES_MODULE'] = 'YES'
+  settings['LD_RUNPATH_SEARCH_PATHS'] = [
+    '$(inherited)',
+    '@executable_path/Frameworks',
+    '@executable_path/../../Frameworks',
+  ]
+end
+
+runner.build_configurations.each do |config|
+  config.build_settings['CODE_SIGN_ENTITLEMENTS'] = 'Runner/Runner.entitlements'
+end
+
+runner.add_dependency(target)
+
+embed_phase = runner.copy_files_build_phases.find { |phase| phase.name == 'Embed App Extensions' }
+unless embed_phase
+  embed_phase = runner.new_copy_files_build_phase('Embed App Extensions')
+end
+embed_phase.dst_subfolder_spec = '13' # PlugIns
+unless embed_phase.files.any? { |build_file| build_file.file_ref == target.product_reference }
+  build_file = embed_phase.add_file_reference(target.product_reference, true)
+  build_file.settings = { 'ATTRIBUTES' => ['RemoveHeadersOnCopy'] } if build_file.respond_to?(:settings=)
+end
+
+project.save
+puts "Added GullixTunnel target (#{TUNNEL_BUNDLE_ID}) and embedded it in Runner"

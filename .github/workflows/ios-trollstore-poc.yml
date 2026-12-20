@@ -1,0 +1,131 @@
+name: Build iOS TrollStore PoC IPA
+
+on:
+  push:
+    tags:
+      - 'ios-poc-*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-trollstore-poc-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      APP_VERSION: '26.3.0'
+      IPA_NAME: Gullix-26.3.0-ios-trollstore-poc.ipa
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Flutter 3.47.6
+        shell: bash
+        run: |
+          git clone --depth 1 --branch 3.47.6 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --version
+
+      - name: Install xcodeproj gem
+        run: gem install xcodeproj --no-document
+
+      - name: Fetch Dart dependencies
+        working-directory: gullix-windows
+        run: flutter pub get
+
+      - name: Add Packet Tunnel extension target
+        working-directory: gullix-windows
+        run: ruby ios/scripts/add_tunnel_target.rb
+
+      - name: Build no-codesign iOS app
+        working-directory: gullix-windows
+        run: flutter build ios --release --no-codesign --no-pub -t lib/main_ios_poc.dart
+
+      - name: Sign, verify, and package TrollStore PoC IPA
+        working-directory: gullix-windows
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="build/ios/iphoneos/Runner.app"
+          EXT="$APP/PlugIns/GullixTunnel.appex"
+          test -d "$APP"
+          test -d "$EXT"
+
+          app_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
+          ext_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$EXT/Info.plist")
+          ext_point=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$EXT/Info.plist")
+          ext_principal=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPrincipalClass' "$EXT/Info.plist")
+          test "$app_id" = "top.t2t.gullix.gullixDesktop"
+          test "$ext_id" = "top.t2t.gullix.gullixDesktop.tunnel"
+          test "$ext_point" = "com.apple.networkextension.packet-tunnel"
+          case "$ext_principal" in
+            *PacketTunnelProvider) ;;
+            *) echo "Unexpected NSExtensionPrincipalClass: $ext_principal"; exit 1 ;;
+          esac
+          ext_exec=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$EXT/Info.plist")
+          test -x "$EXT/$ext_exec"
+
+          # Sign nested frameworks before the appex and Runner.app so the
+          # outer signatures cover the final nested binaries.
+          for fw in "$APP/Frameworks"/*.framework "$EXT/Frameworks"/*.framework; do
+            [ -d "$fw" ] || continue
+            codesign --force --sign - --timestamp=none "$fw"
+          done
+          codesign --force --sign - --timestamp=none \
+            --entitlements ios/GullixTunnel/GullixTunnel.entitlements "$EXT"
+          codesign --force --sign - --timestamp=none \
+            --entitlements ios/Runner/Runner.entitlements "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+
+          codesign -d --entitlements :- "$APP" 2>/dev/null > "$RUNNER_TEMP/runner-entitlements.plist"
+          codesign -d --entitlements :- "$EXT" 2>/dev/null > "$RUNNER_TEMP/tunnel-entitlements.plist"
+          grep -q "packet-tunnel-provider" "$RUNNER_TEMP/runner-entitlements.plist"
+          grep -q "packet-tunnel-provider" "$RUNNER_TEMP/tunnel-entitlements.plist"
+          /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.networking.networkextension' \
+            "$RUNNER_TEMP/runner-entitlements.plist" | grep -q "packet-tunnel-provider"
+          /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.networking.networkextension' \
+            "$RUNNER_TEMP/tunnel-entitlements.plist" | grep -q "packet-tunnel-provider"
+          echo "Runner bundle: $app_id"
+          echo "Extension bundle: $ext_id"
+          echo "Extension executable: $ext_exec"
+          echo "Entitlements verified: packet-tunnel-provider"
+
+          rm -rf build/ios/ipa-poc
+          mkdir -p build/ios/ipa-poc/Payload
+          cp -R "$APP" build/ios/ipa-poc/Payload/
+          mkdir -p dist
+          rm -f "dist/$IPA_NAME" "dist/$IPA_NAME.sha256"
+          ROOT="$PWD"
+          (cd build/ios/ipa-poc && zip -q -r -y "$ROOT/dist/$IPA_NAME" Payload)
+          (cd dist && shasum -a 256 "$IPA_NAME" > "$IPA_NAME.sha256")
+          ls -l "dist/$IPA_NAME" "dist/$IPA_NAME.sha256"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-trollstore-poc
+          path: |
+            gullix-windows/dist/Gullix-26.3.0-ios-trollstore-poc.ipa
+            gullix-windows/dist/Gullix-26.3.0-ios-trollstore-poc.ipa.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload IPA to existing v26.3.0 Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload v26.3.0 --repo "$GITHUB_REPOSITORY" --clobber \
+            "gullix-windows/dist/$IPA_NAME" \
+            "gullix-windows/dist/$IPA_NAME.sha256"
+          gh release view v26.3.0 --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[].name' | grep -Fx "$IPA_NAME"
+          gh release view v26.3.0 --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[].name' | grep -Fx "$IPA_NAME.sha256"
