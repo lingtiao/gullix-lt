@@ -211,12 +211,8 @@ import NetworkExtension
         return
       }
       do {
-        try session.sendProviderMessage(Data("ping".utf8)) { response, error in
+        try session.sendProviderMessage(Data("ping".utf8)) { response in
           DispatchQueue.main.async {
-            if let error = error {
-              result(FlutterError(code: "PING_FAILED", message: error.localizedDescription, details: nil))
-              return
-            }
             let text = response.flatMap { String(data: $0, encoding: .utf8) } ?? ""
             result([
               "status": self?.statusString(manager.connection.status) ?? "invalid",
