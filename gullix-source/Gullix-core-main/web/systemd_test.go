@@ -494,7 +494,7 @@ func TestCoreAutostartHTTPAPI(t *testing.T) {
 
 func TestUnitDataDirParserAndMatching(t *testing.T) {
 	dataDir := filepath.Join(t.TempDir(), "gullix data%100$")
-	escaped := strings.ReplaceAll(strings.ReplaceAll(dataDir, "%", "%%"), "$", "$$")
+	escaped := strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(dataDir, "\\", "\\\\"), "%", "%%"), "$", "$$")
 	unitFile := filepath.Join(t.TempDir(), "gullix-core.service")
 	line := "ExecStart=\"/opt/my bin/gullix-core\" --data-dir \"" + escaped + "\" --no-pause\n"
 	if err := os.WriteFile(unitFile, []byte("[Service]\n"+line), 0o644); err != nil {

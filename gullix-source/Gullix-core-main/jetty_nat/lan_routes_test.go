@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -49,8 +50,11 @@ func TestLANRouteCIDRValidationAndSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("settings file mode: %v %v", info, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("settings file mode: %v", info.Mode().Perm())
 	}
 	loaded, err = LoadRouteSettings(path)
 	if err != nil || loaded.AutoRoute || !reflect.DeepEqual(loaded.SharedLANs, []string{"192.168.2.0/24"}) {

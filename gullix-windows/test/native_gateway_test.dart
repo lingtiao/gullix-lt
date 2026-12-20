@@ -117,8 +117,13 @@ void main() {
           portEnd: 0,
         );
         const blockedTargets = ['192.0.2.0/24', '2001:db8::/32'];
+        // Cross-account/manual-trust peers default to no TUN permission and
+        // require an explicit tun.join grant before route permissions apply.
+        expect(await gateway.peerPermissions(peer), isEmpty);
+        await gateway.setPeerPermission(peer, tun);
         expect(await gateway.peerPermissions(peer), [tun]);
         await gateway.setPeerPermission(peer, tun, remove: true);
+        expect(await gateway.peerPermissions(peer), isEmpty);
         expect(await gateway.forwardBlockedAddresses(), isEmpty);
         await gateway.setForwardBlockedAddresses(blockedTargets);
         expect(
