@@ -147,7 +147,7 @@ func checkTUIRelease(ctx context.Context, portal, installed, goos, goarch string
 	case 1:
 		result.newer = true
 		result.message = tr("发现新版本 %s", "Update available · %s", latest.version)
-		result.detail = append(result.detail, literal(download), literal(""), tr("更新内容", "Release notes"))
+		result.detail = append(result.detail, literal(download), tr("请前往官网下载并更新。", "Please download and update from the official website."), literal(""), tr("更新内容", "Release notes"))
 		notes := loadNotes(ctx, portal, latest.version)
 		if notes == "" {
 			result.detail = append(result.detail, tr("暂无发布说明。", "Release notes are unavailable."))

@@ -35,12 +35,12 @@ extension _UpdateDialogs on _GullixShellState {
                         'Checking the latest release…',
                       ),
                       _ when available => c.tr(
-                        '可以更新到 ${release.version}（当前 $gullixVersion）。',
-                        'Version ${release.version} is available (installed: $gullixVersion).',
+                        '发现新版本 ${release.version}（当前 $gullixVersion）。请前往官网下载并更新。',
+                        'Version ${release.version} is available (installed: $gullixVersion). Download and update from the official website.',
                       ),
                       _ => c.tr(
-                        '当前版本 $gullixVersion 无需更新。',
-                        'Version $gullixVersion is up to date.',
+                        '当前版本 $gullixVersion 已是最新版本，无需更新。',
+                        'Version $gullixVersion is already the latest version.',
                       ),
                     }),
                     if (available) ...[
@@ -67,7 +67,7 @@ extension _UpdateDialogs on _GullixShellState {
                 if (available)
                   FilledButton(
                     onPressed: () => Navigator.pop(context, true),
-                    child: Text(c.tr('官网下载', 'Download')),
+                    child: Text(c.tr('前往官网更新', 'Update from website')),
                   ),
               ],
             );
