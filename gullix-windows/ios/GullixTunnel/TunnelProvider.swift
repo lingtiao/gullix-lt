@@ -277,7 +277,14 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         return
       }
       self.coreQueue.async {
-        guard generation == self.settingsGeneration else { return }
+        guard generation == self.settingsGeneration else {
+          completion?(NSError(
+            domain: "GullixTunnel",
+            code: 4,
+            userInfo: [NSLocalizedDescriptionKey: "tunnel settings superseded"]
+          ))
+          return
+        }
         self.settingsInFlight = false
         self.lastSettingsError = error?.localizedDescription
         if error == nil {
