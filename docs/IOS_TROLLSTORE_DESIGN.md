@@ -86,7 +86,8 @@ Packet Tunnel Extension：GullixTunnel.appex（NEPacketTunnelProvider）
   - `Start` 负责切换数据目录、创建日志目录、可选创建身份（`desktopinit.Create`，已有配置绝不覆盖）、调用 `load.LoadWithOptions`；不注册进程信号、不调用 `os.Exit`、不输出 `GULLIX_CORE_READY`；
   - 桌面 `main.go` 使用同一 `corelib.Runtime`，仍保留信号、`GULLIX_CORE_READY`、stdin EOF、`--no-pause` 与 `--clock-not-before`；
   - `engine.ShutdownEngine` 停止事件发布者并清空 `CoreManager`，支持同一进程内 Stop/Start 重启；
-  - 状态 JSON 只含版本、数据目录、gRPC 地址、监听端口、TUN/路由/桥接计数与错误，不含私钥或 PassKey。
+  - `engine` 的 HTTP dispatch `CloseCore` 在嵌入模式下通过 `engine.SetCloseHandler` 调用 `corelib.Runtime.Stop`，不会从库内执行 `os.Exit`（仅在未安装 hook 的栈外用途保留旧退出路径）；
+  - 状态 JSON 只含版本、数据目录、gRPC 地址、监听端口、TUN/路由/桥接计数与错误，不含私钥或 PassKey。`ioslib` 导出的 C 函数覆盖 `start/stop/status_json/tun_config_json/attach_tun/detach_tun/bridge_magic/bridge_status_json/bridge_probe/free`。
 
 ### 3.3 iOS TUN 数据面
 
@@ -101,6 +102,8 @@ Packet Tunnel Extension：GullixTunnel.appex（NEPacketTunnelProvider）
   - Go→OS：目的地址为该 peer 本地虚拟 IP 时改写为 `10.240.0.254` 后写入 socketpair；
   - 仅处理 IPv4；Swift 侧使用 `SO_NOSIGPIPE` 和 `MSG_DONTWAIT`，Go 侧使用 64 KiB 包缓冲；不写 `/etc/hosts`，`HostAliases = false`；
   - `GullixPacketBridge` 计数（packetFlow 收/发、socketpair 收/发、丢弃、probe echo）通过 `bridgeStatus`/`bridgeTest` 返回。
+  - Xcode 链接需要同时加 `-lresolv`（Go `net` 在 iOS 使用 `res_9_ninit/nsearch/nclose`）；`add_tunnel_target.rb` 把它加入 Extension 的 `OTHER_LDFLAGS`。
+  - CI 构建步骤校验 `libGullixCore.a`/`libGullixCore.h`、`gullix_core_start` 符号，打包步骤校验 Extension 内的 `ios-corelib-phase1-1`、`entitlements-fix-1` 字符串以及既有 entitlements。
 - `HostManager`：iOS 不允许写 `/etc/hosts`，`AddHost/RemoveHost` 在 iOS 上做空操作；UI/日志不要依赖主机名别名，直接使用虚拟 IP 或节点名。
 
 ### 3.4 路由与 `NEPacketTunnelNetworkSettings`
