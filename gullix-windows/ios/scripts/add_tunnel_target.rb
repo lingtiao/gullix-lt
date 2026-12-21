@@ -15,7 +15,7 @@ def abort_with(message)
   exit 1
 end
 
-%w[TunnelProvider.swift GullixCore.swift GullixPacketBridge.swift Info.plist GullixTunnel.entitlements GullixTunnel-Bridging-Header.h libGullixCore.a libGullixCore.h].each do |name|
+%w[TunnelProvider.swift GullixCore.swift GullixPacketBridge.swift GullixStorage.swift Info.plist GullixTunnel.entitlements GullixTunnel-Bridging-Header.h libGullixCore.a libGullixCore.h].each do |name|
   abort_with("missing #{File.join(TUNNEL_DIR, name)}") unless File.file?(File.join(TUNNEL_DIR, name))
 end
 abort_with("missing #{File.join(RUNNER_DIR, 'Runner.entitlements')}") unless File.file?(File.join(RUNNER_DIR, 'Runner.entitlements'))
@@ -42,7 +42,12 @@ group.source_tree = '<group>'
 source_refs = %w[TunnelProvider.swift GullixCore.swift GullixPacketBridge.swift].map do |name|
   group.new_file(name)
 end
+# The same storage helper is compiled into Runner and GullixTunnel so both
+# processes resolve the App Group container identically.
+storage_ref = group.new_file('GullixStorage.swift')
+source_refs << storage_ref
 target.add_file_references(source_refs)
+runner.add_file_references([storage_ref])
 # Show Info.plist, entitlements, bridging header and generated Go files in Xcode
 # without adding them to Sources. The Go archive is linked through OTHER_LDFLAGS.
 group.new_file('Info.plist')

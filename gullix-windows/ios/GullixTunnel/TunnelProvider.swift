@@ -51,8 +51,9 @@ private enum EntitlementReader {
 
 class PacketTunnelProvider: NEPacketTunnelProvider {
   private let pocRevision = "entitlements-fix-1"
-  private let coreDeviceName = "iPhone"
+  private let defaultDeviceName = "iPhone"
   private let coreQueue = DispatchQueue(label: "top.t2t.gullix.core", qos: .userInitiated)
+  private let accountQueue = DispatchQueue(label: "top.t2t.gullix.account", qos: .utility)
 
   private static let baseRoute = "10.240.0.0/24"
   private static let defaultLocalIP = "10.240.0.254"
@@ -60,6 +61,9 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
   private var packetBridge: GullixPacketBridge?
   private var coreDataDir: String?
   private var coreStartError: String?
+  private var storageShared = false
+  private var storageMigrated = false
+  private var storageNote = ""
   private var routeTimer: DispatchSourceTimer?
   private var routePollingActive = false
   private var settingsInFlight = false
@@ -69,6 +73,13 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
   private var providerVersion: String {
     (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "unknown"
+  }
+
+  private var configuredDeviceName: String {
+    let proto = protocolConfiguration as? NETunnelProviderProtocol
+    let configured = (proto?.providerConfiguration?["deviceName"] as? String)?
+      .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    return configured.isEmpty ? defaultDeviceName : configured
   }
 
   private func entitlementValue(_ key: String) -> String {
@@ -124,6 +135,13 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         return
       }
       self.packetBridge = bridge
+      NSLog(
+        "GULLIX_POC_STORAGE shared=%d migrated=%d dataDir=%@ note=%@",
+        self.storageShared ? 1 : 0,
+        self.storageMigrated ? 1 : 0,
+        dataDir,
+        self.storageNote
+      )
       NSLog("GULLIX_POC_TUNNEL_START coreDataDir=%@", dataDir)
 
       let config = GullixCore.tunConfig()
@@ -143,7 +161,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
           completionHandler(error)
           return
         }
-        let startResult = GullixCore.start(dataDir: dataDir, deviceName: self.coreDeviceName)
+        let startResult = GullixCore.start(dataDir: dataDir, deviceName: self.configuredDeviceName)
         if (startResult["ok"] as? Bool) == true {
           self.coreStartError = nil
           NSLog("GULLIX_POC_CORE_START ok=1")
@@ -167,20 +185,11 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
   }
 
   private func prepareDataDir() throws -> String {
-    guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
-      throw NSError(
-        domain: "GullixTunnel",
-        code: 3,
-        userInfo: [NSLocalizedDescriptionKey: "Application Support directory is unavailable"]
-      )
-    }
-    let dir = base.appendingPathComponent("Gullix", isDirectory: true)
-    try FileManager.default.createDirectory(
-      at: dir,
-      withIntermediateDirectories: true,
-      attributes: [.posixPermissions: 0o700]
-    )
-    return dir.path
+    let prepared = try GullixStorage.prepareExtensionDataDir()
+    storageShared = prepared.shared
+    storageMigrated = prepared.migrated
+    storageNote = prepared.note
+    return prepared.url.path
   }
 
   private func cleanupAfterFailedStartLocked() {
@@ -329,6 +338,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
       var result = GullixCore.status()
       result["swiftBridge"] = packetBridge?.status() ?? [String: Any]()
       result["coreStartError"] = coreStartError ?? ""
+      result["storageShared"] = storageShared
+      result["storageNote"] = storageNote
       return result
     case "coreStart":
       let dataDir: String
@@ -342,7 +353,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
           return ["ok": false, "error": error.localizedDescription]
         }
       }
-      let result = GullixCore.start(dataDir: dataDir, deviceName: coreDeviceName)
+      let result = GullixCore.start(dataDir: dataDir, deviceName: configuredDeviceName)
       if (result["ok"] as? Bool) == true {
         coreStartError = nil
         refreshRoutesLocked()
@@ -380,15 +391,98 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
       var result = GullixCore.bridgeStatus()
       result["swiftBridge"] = packetBridge?.status() ?? [String: Any]()
       return result
+    case "storageInfo":
+      let dataDir = coreDataDir ?? ""
+      let info = dataDir.isEmpty
+        ? [String: Any]()
+        : GullixCore.controlInfo(dataDir: dataDir)
+      var result: [String: Any] = [
+        "ok": true,
+        "dataDir": dataDir,
+        "shared": storageShared,
+        "migrated": storageMigrated,
+        "storageNote": storageNote,
+        "appGroupAvailable": GullixStorage.sharedDataDirURL != nil,
+        "appGroupContainer": GullixStorage.appGroupContainerURL?.path ?? "",
+        "legacyDataDir": GullixStorage.ownApplicationSupportDataDirURL?.path ?? "",
+      ]
+      for key in ["initialized", "publicKey", "deviceName", "accountName", "activated", "accountPresent"] {
+        if let value = info[key] {
+          result[key] = value
+        }
+      }
+      if let error = info["error"] {
+        result["storageError"] = error
+      }
+      return result
+    case "controlInfo":
+      let dataDir = coreDataDir ?? ""
+      if dataDir.isEmpty {
+        return ["ok": false, "error": "core data directory unavailable"]
+      }
+      var result = GullixCore.controlInfo(dataDir: dataDir)
+      result["shared"] = storageShared
+      result["storageNote"] = storageNote
+      result["appGroupContainer"] = GullixStorage.appGroupContainerURL?.path ?? ""
+      return result
     default:
       return ["ok": false, "error": "unknown core command"]
     }
   }
 
+  private static func handleAccountRequest(
+    dataDir: String,
+    action: String,
+    key: String,
+    payload: [String: Any],
+    portalURL: String
+  ) -> [String: Any] {
+    guard !action.isEmpty else {
+      return ["ok": false, "error": "account action is empty"]
+    }
+    guard !dataDir.isEmpty else {
+      return ["ok": false, "error": "core data directory unavailable"]
+    }
+    NSLog("GULLIX_POC_TUNNEL_ACCOUNT action=%@", action)
+    let input: [String: Any] = [
+      "portalUrl": portalURL,
+      "key": key,
+      "payload": payload,
+    ]
+    return GullixCore.accountAction(
+      dataDir: dataDir,
+      action: action,
+      input: input
+    )
+  }
+
   override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)?) {
+    if let json = try? JSONSerialization.jsonObject(with: messageData),
+       let object = json as? [String: Any],
+       (object["cmd"] as? String) == "account" {
+      let action = object["action"] as? String ?? ""
+      let portalURL = object["portalUrl"] as? String ?? ""
+      let key = object["key"] as? String ?? ""
+      let payload = object["payload"] as? [String: Any] ?? [:]
+      let dataDir = coreDataDir ?? ""
+      accountQueue.async {
+        let result = Self.handleAccountRequest(
+          dataDir: dataDir,
+          action: action,
+          key: key,
+          payload: payload,
+          portalURL: portalURL
+        )
+        completionHandler?(Self.jsonData(result))
+      }
+      return
+    }
     let request = String(data: messageData, encoding: .utf8)?
       .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    let commands = ["coreStatus", "coreStart", "coreStop", "routeTest", "bridgeTest", "bridgeStatus"]
+    let commands = [
+      "coreStatus", "coreStart", "coreStop", "routeTest", "bridgeTest",
+      "bridgeStatus", "storageInfo", "controlInfo",
+    ]
     if commands.contains(request) {
       coreQueue.async { [weak self] in
         guard let self = self else {

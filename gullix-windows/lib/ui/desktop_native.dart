@@ -111,6 +111,9 @@ class _DesktopLifecycle with WindowListener, TrayListener {
 }
 
 Future<void> setStartup(bool value) async {
+  if (Platform.isIOS) {
+    throw StateError('iOS 不支持客户端开机自启动');
+  }
   if (value) {
     await launchAtStartup.enable();
   } else {
@@ -121,8 +124,12 @@ Future<void> setStartup(bool value) async {
   }
 }
 
-Future<void> minimizeWindow() => windowManager.minimize();
+Future<void> minimizeWindow() async {
+  if (Platform.isIOS) return;
+  await windowManager.minimize();
+}
 Future<void> maximizeWindow() async {
+  if (Platform.isIOS) return;
   if (await windowManager.isMaximized()) {
     await windowManager.unmaximize();
   } else {
@@ -130,9 +137,13 @@ Future<void> maximizeWindow() async {
   }
 }
 
-Future<void> closeWindow() => windowManager.close();
+Future<void> closeWindow() async {
+  if (Platform.isIOS) return;
+  await windowManager.close();
+}
 
 Future<void> revealWindowForApproval() async {
+  if (Platform.isIOS) return;
   if (_lifecycle == null || _lifecycle!.quitting) return;
   try {
     if (await windowManager.isMinimized()) await windowManager.restore();
@@ -143,6 +154,7 @@ Future<void> revealWindowForApproval() async {
 }
 
 Future<void> openDataDirectory(String path) async {
+  if (Platform.isIOS) return;
   if (await Directory(path).exists()) {
     final command = Platform.isWindows
         ? 'explorer.exe'
@@ -157,4 +169,7 @@ Future<void> openWebAddress(String address) async {
   await launchUrl(Uri.parse(address), mode: LaunchMode.externalApplication);
 }
 
-Future<void> startWindowDrag() => windowManager.startDragging();
+Future<void> startWindowDrag() async {
+  if (Platform.isIOS) return;
+  await windowManager.startDragging();
+}

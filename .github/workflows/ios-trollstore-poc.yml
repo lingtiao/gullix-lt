@@ -141,6 +141,8 @@ jobs:
           test "$ext_application_id" = "$POC_TEAM_ID.$ext_id"
           test "$app_team_id" = "$POC_TEAM_ID"
           test "$ext_team_id" = "$POC_TEAM_ID"
+          grep -q "group.top.t2t.gullix.gullixDesktop" "$RUNNER_TEMP/runner-entitlements.plist"
+          grep -q "group.top.t2t.gullix.gullixDesktop" "$RUNNER_TEMP/tunnel-entitlements.plist"
           echo "Runner bundle: $app_id"
           echo "Extension bundle: $ext_id"
           echo "Extension executable: $ext_exec"

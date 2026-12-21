@@ -41,7 +41,9 @@ class _GullixShellState extends State<GullixShell> {
   bool historyStarredOnly = false;
   String query = '', deviceFilter = '全部';
   final search = TextEditingController();
-  bool get mobile => !kIsWeb && Platform.isAndroid;
+  bool get android => !kIsWeb && Platform.isAndroid;
+  bool get ios => !kIsWeb && Platform.isIOS;
+  bool get mobile => android || ios;
   bool get backgroundCore => mobile && !c.gateway.demo && c.gateway.ownsProcess;
   bool get macOS => !kIsWeb && Platform.isMacOS;
   bool get windows => !kIsWeb && Platform.isWindows;
@@ -520,7 +522,10 @@ class _GullixShellState extends State<GullixShell> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          c.tr('Windows 客户端', 'Windows client'),
+                          c.tr(
+                            ios ? 'iOS 客户端' : 'Windows 客户端',
+                            ios ? 'iOS client' : 'Windows client',
+                          ),
                           style: TextStyle(fontSize: 11, color: ink),
                         ),
                         Text(
@@ -851,8 +856,10 @@ class _GullixShellState extends State<GullixShell> {
                                     'Start the local core to connect devices',
                                   )))
                       : c.tr(
-                          mobile
+                          android
                               ? '为这台 Android 设备创建身份后即可继续。'
+                              : ios
+                              ? '为这台 iPhone 创建身份后即可继续。'
                               : '先为这台电脑创建独立身份，或选择已有的数据目录。',
                           'Create a device identity or select an existing data directory.',
                         ),

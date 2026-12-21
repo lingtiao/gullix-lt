@@ -1846,7 +1846,7 @@ extension _Pages on _GullixShellState {
               ),
             ),
             const Divider(),
-            if (mobile && !c.gateway.demo) ...[
+            if (android && !c.gateway.demo) ...[
               settingRow(
                 Icons.battery_saver_outlined,
                 c.tr('后台运行', 'Background operation'),
@@ -1898,10 +1898,14 @@ extension _Pages on _GullixShellState {
               c.tr('TUN 模式组网', 'TUN networking'),
               !c.connected
                   ? c.tr(
-                      mobile
+                      ios
+                          ? '启动核心后会请求 iOS VPN 授权，TUN 随 Packet Tunnel 运行。'
+                          : mobile
                           ? '启动核心后可开启，Android 会请求 VPN 授权。'
                           : '启动核心后可设置，双方都需开启 TUN。',
-                      mobile
+                      ios
+                          ? 'Starting the core prompts for iOS VPN permission; TUN runs with the Packet Tunnel.'
+                          : mobile
                           ? 'Start the core, then allow the Android VPN connection.'
                           : 'Start the core first, then enable TUN on both devices.',
                     )
@@ -1909,6 +1913,11 @@ extension _Pages on _GullixShellState {
                   ? c.tr(
                       '已允许 · ${c.snapshot.devices.where((d) => d.tun.isNotEmpty).length} 条虚拟连接；双方就绪后自动协商',
                       'Enabled · ${c.snapshot.devices.where((d) => d.tun.isNotEmpty).length} virtual connections',
+                    )
+                  : ios
+                  ? c.tr(
+                      'iOS 上 TUN 随 Packet Tunnel 运行；停止核心/Tunnel 会关闭 TUN。',
+                      'On iOS TUN runs with the Packet Tunnel; stopping the core/tunnel disables TUN.',
                     )
                   : mobile
                   ? c.tr(
@@ -1929,12 +1938,19 @@ extension _Pages on _GullixShellState {
                 children: [
                   Switch(
                     value: c.snapshot.tunEnabled,
-                    onChanged: c.connected && !c.busy ? toggleTun : null,
+                    onChanged: c.connected && !c.busy && !ios
+                        ? toggleTun
+                        : null,
                   ),
                   if (mobile)
                     TextButton(
-                      onPressed: c.busy ? null : openAndroidVpnSettings,
-                      child: Text(c.tr('系统 VPN 设置', 'Android VPN settings')),
+                      onPressed: c.busy ? null : openVpnSettings,
+                      child: Text(
+                        c.tr(
+                          android ? '系统 VPN 设置' : '系统设置',
+                          android ? 'Android VPN settings' : 'System settings',
+                        ),
+                      ),
                     ),
                 ],
               ),

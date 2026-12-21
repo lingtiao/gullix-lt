@@ -52,9 +52,10 @@ private enum EntitlementReader {
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
-  private let methodChannelName = "gullix/ios_poc"
+  private let pocChannelName = "gullix/ios_poc"
+  private let formalChannelName = "gullix/ios"
   private let pocRevision = "entitlements-fix-1"
-  private var pocChannel: FlutterMethodChannel?
+  private var channels: [FlutterMethodChannel] = []
   private var vpnManager: NETunnelProviderManager?
 
   private var providerBundleIdentifier: String {
@@ -87,6 +88,11 @@ private enum EntitlementReader {
     if !networkExtension.isEmpty {
       values["networkExtension"] = networkExtension
     }
+    let applicationGroups = EntitlementReader.value(
+      "com.apple.security.application-groups")
+    if !applicationGroups.isEmpty {
+      values["applicationGroups"] = applicationGroups
+    }
     return values
   }
 
@@ -103,11 +109,14 @@ private enum EntitlementReader {
       NSLog("Gullix iOS PoC: could not obtain plugin registrar")
       return
     }
-    let channel = FlutterMethodChannel(name: methodChannelName, binaryMessenger: registrar.messenger())
-    channel.setMethodCallHandler { [weak self] call, result in
-      self?.handle(call, result: result)
+    for name in [pocChannelName, formalChannelName] {
+      let channel = FlutterMethodChannel(
+        name: name, binaryMessenger: registrar.messenger())
+      channel.setMethodCallHandler { [weak self] call, result in
+        self?.handle(call, result: result)
+      }
+      channels.append(channel)
     }
-    pocChannel = channel
   }
 
   private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -115,9 +124,17 @@ private enum EntitlementReader {
     case "status":
       handleStatus(result)
     case "start":
-      handleStart(result)
+      let arguments = call.arguments as? [String: Any]
+      let deviceName = arguments?["deviceName"] as? String
+      handleStart(deviceName: deviceName, result: result)
     case "stop":
       handleStop(result)
+    case "storageInfo":
+      handleStorageInfo(result)
+    case "providerRequest":
+      handleProviderRequest(call.arguments, result: result)
+    case "openSettings":
+      handleOpenSettings(result)
     case "ping":
       handlePing(result)
     case "coreStatus":
@@ -186,18 +203,85 @@ private enum EntitlementReader {
     }
   }
 
+  private func handleStorageInfo(_ result: @escaping FlutterResult) {
+    let shared = GullixStorage.sharedDataDirURL
+    if let shared = shared {
+      try? FileManager.default.createDirectory(
+        at: shared, withIntermediateDirectories: true,
+        attributes: [.posixPermissions: 0o700])
+    }
+    let payload: [String: Any] = [
+      "appGroupIdentifier": GullixStorage.appGroupIdentifier,
+      "appGroupAvailable": shared != nil,
+      "sharedDataDir": shared?.path ?? "",
+      "ownDataDir": GullixStorage.ownApplicationSupportDataDirURL?.path ?? "",
+      "providerBundleIdentifier": providerBundleIdentifier,
+      "appVersion": appVersion,
+      "appBuild": appBuild,
+      "entitlements": currentEntitlements(),
+    ]
+    NSLog(
+      "GULLIX_IOS_STORAGE appGroupAvailable=%d sharedDataDir=%@",
+      Int32(shared != nil ? 1 : 0),
+      shared?.path ?? ""
+    )
+    result(payload)
+  }
+
+  private func handleProviderRequest(
+    _ arguments: Any?,
+    result: @escaping FlutterResult
+  ) {
+    guard let arguments = arguments as? [String: Any],
+          let message = arguments["message"] as? String,
+          !message.isEmpty else {
+      result(FlutterError(
+        code: "BAD_REQUEST",
+        message: "providerRequest requires a non-empty message",
+        details: nil
+      ))
+      return
+    }
+    let requested = (arguments["timeout"] as? NSNumber)?.doubleValue ?? 20.0
+    let timeout = max(1.0, min(60.0, requested))
+    sendProviderMessage(
+      message, timeout: timeout, commandLabel: "request", result: result)
+  }
+
+  private func handleOpenSettings(_ result: @escaping FlutterResult) {
+    guard let url = URL(string: UIApplication.openSettingsURLString) else {
+      result(FlutterError(code: "SETTINGS_URL", message: "无法打开系统设置", details: nil))
+      return
+    }
+    UIApplication.shared.open(url, options: [:]) { _ in
+      result(nil)
+    }
+  }
+
   private func handleVersion(_ result: @escaping FlutterResult) {
     result([
       "appVersion": appVersion,
       "appBuild": appBuild,
       "providerBundleIdentifier": providerBundleIdentifier,
-      "methodChannel": methodChannelName,
+      "methodChannel": pocChannelName,
+      "formalChannel": formalChannelName,
       "pocRevision": pocRevision,
       "entitlements": currentEntitlements(),
+      "appGroupIdentifier": GullixStorage.appGroupIdentifier,
+      "appGroupAvailable": GullixStorage.sharedDataDirURL != nil,
     ])
   }
 
-  private func handleStart(_ result: @escaping FlutterResult) {
+  private func isVpnActive(_ status: NEVPNStatus) -> Bool {
+    status == .connected || status == .connecting || status == .reasserting
+  }
+
+  private func handleStart(
+    deviceName: String?,
+    result: @escaping FlutterResult
+  ) {
+    let normalizedName = deviceName?
+      .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     loadManager { [weak self] manager, error in
       guard let self = self else { return }
       if let error = error {
@@ -207,11 +291,31 @@ private enum EntitlementReader {
         return
       }
       let target = manager ?? NETunnelProviderManager()
-      let proto = NETunnelProviderProtocol()
+      if self.isVpnActive(target.connection.status) {
+        self.vpnManager = target
+        DispatchQueue.main.async {
+          result([
+            "status": self.statusString(target.connection.status),
+            "started": true,
+            "alreadyActive": true,
+            "hasManager": true,
+            "providerBundleIdentifier": self.providerBundleIdentifier,
+          ])
+        }
+        return
+      }
+      let proto = (target.protocolConfiguration as? NETunnelProviderProtocol)
+        ?? NETunnelProviderProtocol()
       proto.providerBundleIdentifier = self.providerBundleIdentifier
-      proto.serverAddress = "Gullix iOS PoC"
+      proto.serverAddress = "Gullix"
+      var providerConfiguration: [String: Any] =
+        proto.providerConfiguration ?? [String: Any]()
+      if !normalizedName.isEmpty {
+        providerConfiguration["deviceName"] = normalizedName
+      }
+      proto.providerConfiguration = providerConfiguration
       target.protocolConfiguration = proto
-      target.localizedDescription = "Gullix iOS PoC"
+      target.localizedDescription = "Gullix"
       target.isEnabled = true
       self.vpnManager = target
       target.saveToPreferences { error in
@@ -232,6 +336,11 @@ private enum EntitlementReader {
             do {
               try target.connection.startVPNTunnel()
               self.vpnManager = target
+              NSLog(
+                "GULLIX_IOS_VPN_START status=%@ configuredName=%d",
+                self.statusString(target.connection.status),
+                Int32(normalizedName.isEmpty ? 0 : 1)
+              )
               result([
                 "status": self.statusString(target.connection.status),
                 "started": true,
@@ -276,7 +385,18 @@ private enum EntitlementReader {
     timeout: TimeInterval,
     result: @escaping FlutterResult
   ) {
-    let message = Data(command.utf8)
+    sendProviderMessage(
+      command, timeout: timeout, commandLabel: command, result: result)
+  }
+
+  private func sendProviderMessage(
+    _ messageText: String,
+    timeout: TimeInterval,
+    commandLabel: String,
+    result: @escaping FlutterResult
+  ) {
+    let command = commandLabel
+    let message = Data(messageText.utf8)
     loadManager { [weak self] manager, error in
       DispatchQueue.main.async {
         guard let self = self else { return }

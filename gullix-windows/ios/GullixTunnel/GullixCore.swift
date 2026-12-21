@@ -64,4 +64,37 @@ enum GullixCore {
   static func bridgeProbe(timeoutMs: Int32) -> [String: Any] {
     return consume(gullix_core_bridge_probe(timeoutMs))
   }
+
+  /// Reads identity/control metadata from the runtime data directory. The
+  /// returned envelope includes the local control passkey and certificate and
+  /// must only be sent to the containing app over provider IPC.
+  static func controlInfo(dataDir: String) -> [String: Any] {
+    return dataDir.withCString { dirPointer in
+      consume(gullix_control_info_json(
+        UnsafeMutablePointer(mutating: dirPointer)
+      ))
+    }
+  }
+
+  static func accountAction(
+    dataDir: String,
+    action: String,
+    input: [String: Any]
+  ) -> [String: Any] {
+    guard let encoded = try? JSONSerialization.data(withJSONObject: input),
+          let json = String(data: encoded, encoding: .utf8) else {
+      return ["ok": false, "error": "account request could not be encoded"]
+    }
+    return dataDir.withCString { dirPointer in
+      action.withCString { actionPointer in
+        json.withCString { inputPointer in
+          consume(gullix_account_action_json(
+            UnsafeMutablePointer(mutating: dirPointer),
+            UnsafeMutablePointer(mutating: actionPointer),
+            UnsafeMutablePointer(mutating: inputPointer)
+          ))
+        }
+      }
+    }
+  }
 }

@@ -1,0 +1,236 @@
+name: Build iOS TrollStore IPA
+
+on:
+  push:
+    tags:
+      - 'ios-p2-*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-trollstore-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      APP_VERSION: '26.3.0'
+      IPA_NAME: Gullix-26.3.0-ios-trollstore.ipa
+      POC_TEAM_ID: 'GULLIXLT01'
+      APP_GROUP_ID: group.top.t2t.gullix.gullixDesktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Go 1.27
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: gullix-source/Gullix-core-main/go.mod
+          cache-dependency-path: gullix-source/Gullix-core-main/go.sum
+
+      - name: Build iOS Go core archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd gullix-source/Gullix-core-main
+          export GOOS=ios GOARCH=arm64 CGO_ENABLED=1
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          CC=$(xcrun --sdk iphoneos -f clang)
+          export CC
+          export CGO_CFLAGS="-isysroot $SDK -arch arm64 -miphoneos-version-min=15.0"
+          export CGO_LDFLAGS="-isysroot $SDK -arch arm64 -miphoneos-version-min=15.0"
+          OUT=../../gullix-windows/ios/GullixTunnel
+          mkdir -p "$OUT"
+          rm -f "$OUT/libGullixCore.a" "$OUT/libGullixCore.h"
+          go build -buildmode=c-archive -trimpath -o "$OUT/libGullixCore.a" ./ioslib 2>&1 \
+            | tee "$RUNNER_TEMP/go-ios-build.log"
+          test -f "$OUT/libGullixCore.a"
+          test -f "$OUT/libGullixCore.h"
+          grep -q 'gullix_core_start' "$OUT/libGullixCore.h"
+          grep -q 'gullix_account_action_json' "$OUT/libGullixCore.h"
+          nm -gU "$OUT/libGullixCore.a" | grep -q 'gullix_core_start'
+          nm -gU "$OUT/libGullixCore.a" | grep -q 'gullix_account_action_json'
+          ls -lh "$OUT/libGullixCore.a" "$OUT/libGullixCore.h"
+
+      - name: Install Flutter 3.47.6
+        shell: bash
+        run: |
+          git clone --depth 1 --branch 3.47.6 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --version
+
+      - name: Install xcodeproj gem
+        run: gem install xcodeproj --no-document
+
+      - name: Fetch Dart dependencies
+        working-directory: gullix-windows
+        run: flutter pub get
+
+      - name: Add Packet Tunnel extension target
+        working-directory: gullix-windows
+        run: ruby ios/scripts/add_tunnel_target.rb
+
+      - name: Build no-codesign iOS app
+        working-directory: gullix-windows
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter build ios --release --no-codesign --no-pub -t lib/main.dart 2>&1 | tee "$RUNNER_TEMP/ios-build.log"
+
+      - name: Sign, verify, and package TrollStore IPA
+        working-directory: gullix-windows
+        shell: bash
+        run: |
+          exec > >(tee "$RUNNER_TEMP/ios-package.log") 2>&1
+          set -euo pipefail
+          set -x
+          APP="build/ios/iphoneos/Runner.app"
+          EXT="$APP/PlugIns/GullixTunnel.appex"
+          test -d "$APP"
+          test -d "$EXT"
+
+          app_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
+          ext_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$EXT/Info.plist")
+          ext_point=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$EXT/Info.plist")
+          ext_principal=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPrincipalClass' "$EXT/Info.plist")
+          test "$app_id" = "top.t2t.gullix.gullixDesktop"
+          test "$ext_id" = "top.t2t.gullix.gullixDesktop.tunnel"
+          test "$ext_point" = "com.apple.networkextension.packet-tunnel"
+          case "$ext_principal" in
+            *PacketTunnelProvider) ;;
+            *) echo "Unexpected NSExtensionPrincipalClass: $ext_principal"; exit 1 ;;
+          esac
+          ext_exec=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$EXT/Info.plist")
+          test -x "$EXT/$ext_exec"
+          app_display=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP/Info.plist")
+          test "$app_display" = "Gullix"
+
+          # Sign nested frameworks before the appex and Runner.app so the
+          # outer signatures cover the final nested binaries.
+          for fw in "$APP/Frameworks"/*.framework "$EXT/Frameworks"/*.framework; do
+            [ -d "$fw" ] || continue
+            codesign --force --sign - --timestamp=none "$fw"
+          done
+          codesign --force --sign - --timestamp=none \
+            --entitlements ios/GullixTunnel/GullixTunnel.entitlements "$EXT"
+          codesign --force --sign - --timestamp=none \
+            --entitlements ios/Runner/Runner.entitlements "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+
+          codesign -d --entitlements :- "$APP" 2>/dev/null > "$RUNNER_TEMP/runner-entitlements.plist"
+          codesign -d --entitlements :- "$EXT" 2>/dev/null > "$RUNNER_TEMP/tunnel-entitlements.plist"
+          grep -q "packet-tunnel-provider" "$RUNNER_TEMP/runner-entitlements.plist"
+          grep -q "packet-tunnel-provider" "$RUNNER_TEMP/tunnel-entitlements.plist"
+          /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.networking.networkextension' \
+            "$RUNNER_TEMP/runner-entitlements.plist" | grep -q "packet-tunnel-provider"
+          /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.networking.networkextension' \
+            "$RUNNER_TEMP/tunnel-entitlements.plist" | grep -q "packet-tunnel-provider"
+          grep -q "$APP_GROUP_ID" "$RUNNER_TEMP/runner-entitlements.plist"
+          grep -q "$APP_GROUP_ID" "$RUNNER_TEMP/tunnel-entitlements.plist"
+          /usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups:0' \
+            "$RUNNER_TEMP/runner-entitlements.plist" | grep -Fqx "$APP_GROUP_ID"
+          /usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups:0' \
+            "$RUNNER_TEMP/tunnel-entitlements.plist" | grep -Fqx "$APP_GROUP_ID"
+
+          # nesessionmanager rejects sendProviderMessage IPC unless the client
+          # carries application-identifier/team-identifier, even though VPN
+          # start/stop still works without them. Xcode injects these from a
+          # provisioning profile; this ad-hoc signing must write them itself.
+          app_application_id=$(/usr/libexec/PlistBuddy -c 'Print :com.apple.application-identifier' \
+            "$RUNNER_TEMP/runner-entitlements.plist")
+          ext_application_id=$(/usr/libexec/PlistBuddy -c 'Print :com.apple.application-identifier' \
+            "$RUNNER_TEMP/tunnel-entitlements.plist")
+          app_team_id=$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.team-identifier' \
+            "$RUNNER_TEMP/runner-entitlements.plist")
+          ext_team_id=$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.team-identifier' \
+            "$RUNNER_TEMP/tunnel-entitlements.plist")
+          test "$app_application_id" = "$POC_TEAM_ID.$app_id"
+          test "$ext_application_id" = "$POC_TEAM_ID.$ext_id"
+          test "$app_team_id" = "$POC_TEAM_ID"
+          test "$ext_team_id" = "$POC_TEAM_ID"
+          echo "Runner bundle: $app_id"
+          echo "Extension bundle: $ext_id"
+          echo "Extension executable: $ext_exec"
+          echo "Entitlements verified: packet-tunnel-provider, app-group=$APP_GROUP_ID, application-identifier=$app_application_id/$ext_application_id, team-identifier=$POC_TEAM_ID"
+
+          # Phase 1 markers must survive linking/signing, and the Phase 2
+          # formal gateway/account bridge must be present in the binaries.
+          grep -aq "ios-corelib-phase1-1" "$EXT/$ext_exec"
+          grep -aq "entitlements-fix-1" "$EXT/$ext_exec"
+          grep -aq "entitlements-fix-1" "$APP/Runner"
+          grep -aq "GULLIX_POC_TUNNEL_ACCOUNT" "$EXT/$ext_exec"
+          grep -aq "GULLIX_IOS_STORAGE" "$APP/Runner"
+          grep -aq "GULLIX_IOS_VPN_START" "$APP/Runner"
+          echo "Phase 2 embedded core and gateway markers verified"
+
+          rm -rf build/ios/ipa-trollstore
+          mkdir -p build/ios/ipa-trollstore/Payload
+          cp -R "$APP" build/ios/ipa-trollstore/Payload/
+          mkdir -p dist
+          rm -f "dist/$IPA_NAME" "dist/$IPA_NAME.sha256"
+          ROOT="$PWD"
+          (cd build/ios/ipa-trollstore && zip -q -r -y "$ROOT/dist/$IPA_NAME" Payload)
+          (cd dist && shasum -a 256 "$IPA_NAME" > "$IPA_NAME.sha256")
+          ls -l "dist/$IPA_NAME" "dist/$IPA_NAME.sha256"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-trollstore
+          path: |
+            gullix-windows/dist/Gullix-26.3.0-ios-trollstore.ipa
+            gullix-windows/dist/Gullix-26.3.0-ios-trollstore.ipa.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload IPA to existing v26.3.0 Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload v26.3.0 --repo "$GITHUB_REPOSITORY" --clobber \
+            "gullix-windows/dist/$IPA_NAME" \
+            "gullix-windows/dist/$IPA_NAME.sha256"
+          assets=$(gh release view v26.3.0 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          printf '%s\n' "$assets" | grep -Fx "$IPA_NAME"
+          printf '%s\n' "$assets" | grep -Fx "$IPA_NAME.sha256"
+          # The Phase 1 PoC artifact must remain untouched.
+          printf '%s\n' "$assets" | grep -Fx "Gullix-26.3.0-ios-trollstore-poc.ipa"
+          printf '%s\n' "$assets" | grep -Fx "Gullix-26.3.0-ios-trollstore-poc.ipa.sha256"
+          printf '%s\n' "$assets" | grep -Fx "SHA256SUMS"
+
+      - name: Report failure details
+        if: failure()
+        shell: bash
+        run: |
+          set +e
+          log=""
+          if [ -f "$RUNNER_TEMP/ios-package.log" ]; then
+            log="$RUNNER_TEMP/ios-package.log"
+          elif [ -f "$RUNNER_TEMP/ios-build.log" ]; then
+            log="$RUNNER_TEMP/ios-build.log"
+          elif [ -f "$RUNNER_TEMP/go-ios-build.log" ]; then
+            log="$RUNNER_TEMP/go-ios-build.log"
+          fi
+          if [ -z "$log" ]; then
+            echo "::error::iOS build failed before creating a build log"
+            exit 0
+          fi
+          echo "--- $log tail ---"
+          tail -160 "$log"
+          matches=$(grep -inE "error|failed|fatal|not found|no such file|cannot|unable|undefined symbol|ld:|swift compiler error|clang:" "$log" | tail -10)
+          if [ -z "$matches" ]; then
+            matches=$(tail -10 "$log")
+          fi
+          printf '%s\n' "$matches" | while IFS= read -r line; do
+            line=${line//'%'/'%25'}
+            echo "::error::${line}"
+          done
+          echo "--- end failure details ---"
+          exit 0

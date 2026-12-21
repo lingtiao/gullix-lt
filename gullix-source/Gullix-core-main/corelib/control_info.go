@@ -21,19 +21,19 @@ func ReadControlInfo(dataDir string) map[string]any {
 		return map[string]any{"ok": false, "error": err.Error()}
 	}
 	result := map[string]any{
-		"ok":               true,
-		"dataDir":          abs,
-		"initialized":      false,
-		"publicKey":        "",
-		"deviceName":       "",
-		"grpcAddr":         "127.0.0.1:9000",
-		"listenPort":       5502,
-		"passKey":          "",
-		"controlCertPEM":   "",
-		"tunOn":            false,
-		"accountPresent":   false,
-		"accountName":      "",
-		"activated":        false,
+		"ok":             true,
+		"dataDir":        abs,
+		"initialized":    false,
+		"publicKey":      "",
+		"deviceName":     "",
+		"grpcAddr":       "127.0.0.1:9000",
+		"listenPort":     5502,
+		"passKey":        "",
+		"controlCertPEM": "",
+		"tunOn":          false,
+		"accountPresent": false,
+		"accountName":    "",
+		"activated":      false,
 	}
 	configPath := filepath.Join(abs, "config", "core.ini")
 	if _, err := os.Stat(configPath); os.IsNotExist(err) {

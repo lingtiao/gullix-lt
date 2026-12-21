@@ -2,6 +2,12 @@ part of 'app.dart';
 
 extension _Dialogs on _GullixShellState {
   String get tunPlatformRequirement {
+    if (ios) {
+      return c.tr(
+        'iOS 使用 Packet Tunnel 扩展承载 TUN。启动核心时会请求系统 VPN 授权，TUN 随 Tunnel 运行。',
+        'On iOS the Packet Tunnel extension carries TUN. Starting the core prompts for VPN permission, and TUN runs with the tunnel.',
+      );
+    }
     if (macOS) {
       return c.tr(
         'macOS 使用系统自带的虚拟网卡。开启 TUN 时，请在 macOS 系统弹窗中完成管理员授权，无需安装 Wintun。',
@@ -374,16 +380,23 @@ extension _Dialogs on _GullixShellState {
 
   Future<void> confirmStop() => confirmAction(
     c.tr('停止本地核心？', 'Stop the local core?'),
-    c.tr(
-      '会断开所有设备连接、服务转发和 TUN。Gullix 客户端保持打开，之后可随时重新启动核心。',
-      'All device connections, service forwards and TUN will stop. The Gullix client stays open and you can start the core again at any time.',
-    ),
+    ios
+        ? c.tr(
+            '会停止 Packet Tunnel 和本地核心，断开所有设备连接、服务转发和 TUN。Gullix 客户端保持打开，之后可随时重新启动核心/VPN。',
+            'This stops the Packet Tunnel and local core, disconnecting all devices, forwards and TUN. The client stays open; you can start the core/VPN again.',
+          )
+        : c.tr(
+            '会断开所有设备连接、服务转发和 TUN。Gullix 客户端保持打开，之后可随时重新启动核心。',
+            'All device connections, service forwards and TUN will stop. The Gullix client stays open and you can start the core again at any time.',
+          ),
     c.gateway.stop,
     c.tr('本地核心已停止', 'Local core stopped'),
   );
   Future<void> onboarding() async {
-    final defaultName = mobile
+    final defaultName = android
         ? c.tr('我的 Android 设备', 'My Android device')
+        : ios
+        ? c.tr('我的 iPhone', 'My iPhone')
         : '我的Windows电脑';
     final value = await inputDialog(
       c.tr(mobile ? '为这台设备命名' : '为这台电脑命名', 'Name this device'),
@@ -411,8 +424,10 @@ extension _Dialogs on _GullixShellState {
 
   Future<void> activateDevice() async {
     final key = await inputDialog(
-      mobile
+      android
           ? c.tr('激活这台 Android 设备', 'Activate this Android device')
+          : ios
+          ? c.tr('激活这台 iPhone', 'Activate this iPhone')
           : c.tr('激活这台 Windows 电脑', 'Activate this Windows device'),
       c.tr('官网激活 Key', 'Portal activation key'),
       '',
@@ -889,10 +904,15 @@ extension _Dialogs on _GullixShellState {
               ),
               const SizedBox(height: 9),
               Text(
-                mobile
+                android
                     ? c.tr(
                         '授权 Android VPN 后，可在其他应用中用对端虚拟 IP 访问服务。',
                         'Allow the Android VPN connection, then use the peer’s virtual IP in other apps.',
+                      )
+                    : ios
+                    ? c.tr(
+                        '授权 iOS VPN 后，可在其他应用中用对端虚拟 IP 访问服务。',
+                        'Allow the iOS VPN connection, then use the peer’s virtual IP in other apps.',
                       )
                     : tunPlatformRequirement,
                 style: const TextStyle(fontSize: 11, height: 1.8),
@@ -905,11 +925,15 @@ extension _Dialogs on _GullixShellState {
                         confirmAction(
                           c.tr('开启虚拟组网？', 'Enable virtual networking?'),
                           c.tr(
-                            mobile
+                            android
                                 ? 'Gullix 将与对端协商虚拟地址，并通过 Android VPN 转发两台设备之间的流量。'
+                                : ios
+                                ? 'Gullix 将与对端协商虚拟地址，并通过 iOS Packet Tunnel 转发两台设备之间的流量。'
                                 : '此操作将请求创建虚拟网卡并修改本机网络配置。请先在两端设置中开启 TUN。',
-                            mobile
+                            android
                                 ? 'Gullix will negotiate virtual addresses and carry traffic between the devices over Android VPN.'
+                                : ios
+                                ? 'Gullix will negotiate virtual addresses and carry traffic between the devices over the iOS Packet Tunnel.'
                                 : 'This creates a virtual adapter and updates local networking. Enable TUN on both devices first.',
                           ),
                           () => c.gateway.deviceAction(
@@ -1638,7 +1662,23 @@ extension _Dialogs on _GullixShellState {
     ),
   );
 
-  Future<void> openAndroidVpnSettings() async {
+  Future<void> openVpnSettings() async {
+    if (ios) {
+      try {
+        await const MethodChannel('gullix/ios').invokeMethod<void>(
+          'openSettings',
+        );
+      } on PlatformException {
+        toast(
+          c.tr(
+            '请在 iOS 系统设置中查看 VPN 配置。',
+            'Check VPN configuration in iOS Settings.',
+          ),
+          error: true,
+        );
+      }
+      return;
+    }
     try {
       await const MethodChannel(
         'top.gullix/runtime',
@@ -1656,6 +1696,23 @@ extension _Dialogs on _GullixShellState {
       '已允许 TUN 组网，双方就绪后自动协商',
       'TUN enabled. Negotiation begins when both devices are ready.',
     );
+    if (ios) {
+      if (enabled) {
+        await perform(
+          () => c.gateway.setTunEnabled(true),
+          success: enabledMessage,
+        );
+      } else {
+        toast(
+          c.tr(
+            'iOS 上 TUN 随 Packet Tunnel 运行；请停止核心/Tunnel 关闭 TUN。',
+            'On iOS TUN runs with the Packet Tunnel; stop the core/tunnel to disable TUN.',
+          ),
+          error: true,
+        );
+      }
+      return;
+    }
     if (enabled && mobile) {
       await perform(
         () => c.gateway.setTunEnabled(true),

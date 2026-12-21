@@ -29,11 +29,27 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
     this.enableLighthouses = true,
     this.lighthousePoolOverride,
     MethodChannel? androidRuntimeOverride,
+    MethodChannel? iosRuntimeOverride,
+    bool? iosModeOverride,
   }) : _androidRuntime =
-           androidRuntimeOverride ?? (Platform.isAndroid ? _runtime : null);
+           androidRuntimeOverride ?? (Platform.isAndroid ? _runtime : null),
+       _iosRuntime = iosRuntimeOverride ?? (Platform.isIOS ? _iosChannel : null),
+       _iosMode =
+           iosModeOverride ?? (Platform.isIOS || iosRuntimeOverride != null);
   static const _runtime = MethodChannel('top.gullix/runtime');
+  static const _iosChannel = MethodChannel('gullix/ios');
   static const _coreEvents = EventChannel('top.gullix/coreEvents');
   final MethodChannel? _androidRuntime;
+  final MethodChannel? _iosRuntime;
+  final bool _iosMode;
+  bool _iosVpnActive = false;
+  bool _iosDirectDataAccess = false;
+  bool _iosAppGroupAvailable = false;
+  String _iosAppGroupDataDir = '';
+  String _iosControlDir = '';
+  String _iosControlPassKey = '';
+  String _iosControlCert = '';
+  String _iosControlGrpcAddr = '127.0.0.1:9000';
   StreamSubscription<dynamic>? _androidEvents;
   bool _androidActive = false;
   final bool enableLighthouses;
@@ -89,7 +105,8 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
   @override
   bool get initialized => _initialized;
   @override
-  bool get ownsProcess => _process != null || _androidActive;
+  bool get ownsProcess =>
+      _process != null || _androidActive || (_iosMode && _iosVpnActive);
   @override
   bool get coreAutoStartSupported => Platform.isWindows;
   @override
@@ -101,15 +118,19 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
   @override
   Future<void> discover() async {
     final prefs = await SharedPreferences.getInstance();
-    final basePath =
-        directoryOverride ?? (await getApplicationSupportDirectory()).path;
-    _directory =
-        directoryOverride ??
-        prefs.getString('dataDirectory') ??
-        '$basePath${Platform.pathSeparator}Gullix';
-    _initialized = await File('$_directory/config/core.ini').exists();
-    await _readDevicePublicKey();
-    await _discoverAccount();
+    if (_iosMode) {
+      await _discoverIOS(prefs);
+    } else {
+      final basePath =
+          directoryOverride ?? (await getApplicationSupportDirectory()).path;
+      _directory =
+          directoryOverride ??
+          prefs.getString('dataDirectory') ??
+          '$basePath${Platform.pathSeparator}Gullix';
+      _initialized = await File('$_directory/config/core.ini').exists();
+      await _readDevicePublicKey();
+      await _discoverAccount();
+    }
     await loadLighthouseConfiguration();
     if (_androidRuntime != null && !_disposed) {
       _androidEvents ??= _coreEvents.receiveBroadcastStream().listen(
@@ -120,6 +141,359 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
           error: error,
         ),
       );
+    }
+  }
+
+  Future<Map<String, dynamic>> _iosCall(
+    String method, [
+    Map<String, dynamic>? arguments,
+  ]) async {
+    final result = await _iosRuntime!.invokeMethod<dynamic>(method, arguments);
+    if (result is Map) return Map<String, dynamic>.from(result);
+    return <String, dynamic>{'result': result};
+  }
+
+  String _iosErrorMessage(Object error) {
+    if (error is PlatformException) {
+      return error.message ?? error.code;
+    }
+    return error.toString();
+  }
+
+  Future<String> _iosVpnStatus() async {
+    final response = await _iosCall('status');
+    final status = response['status'] as String? ?? 'invalid';
+    _iosVpnActive =
+        status == 'connected' ||
+        status == 'connecting' ||
+        status == 'reasserting';
+    return status;
+  }
+
+  Future<String> _iosWaitForVpnConnected({
+    Duration timeout = const Duration(seconds: 45),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    var last = 'unknown';
+    while (DateTime.now().isBefore(deadline)) {
+      try {
+        last = await _iosVpnStatus();
+        if (last == 'connected') return last;
+      } catch (_) {}
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    throw StateError('等待 iOS VPN 连接超时（当前状态：$last）');
+  }
+
+  Future<void> _iosWaitForVpnStopped({
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    var last = 'unknown';
+    while (DateTime.now().isBefore(deadline)) {
+      try {
+        last = await _iosVpnStatus();
+        if (last == 'disconnected' || last == 'invalid') return;
+      } catch (_) {}
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    throw StateError('等待 iOS VPN 停止超时（当前状态：$last）');
+  }
+
+  Future<void> _iosEnsureVpnStarted({String? deviceName}) async {
+    var status = await _iosVpnStatus();
+    if (status == 'connected') return;
+    if (status == 'connecting' || status == 'reasserting') {
+      await _iosWaitForVpnConnected();
+      return;
+    }
+    if (status == 'disconnecting') {
+      await _iosWaitForVpnStopped();
+    }
+    final arguments = <String, dynamic>{};
+    if (deviceName != null && deviceName.trim().isNotEmpty) {
+      arguments['deviceName'] = deviceName.trim();
+    }
+    try {
+      await _iosCall('start', arguments.isEmpty ? null : arguments);
+    } on PlatformException catch (error) {
+      throw StateError(_iosErrorMessage(error));
+    }
+    await _iosWaitForVpnConnected();
+  }
+
+  Future<void> _iosEnsureCoreRunning({
+    Duration timeout = const Duration(seconds: 25),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    String? lastError;
+    while (DateTime.now().isBefore(deadline)) {
+      try {
+        final response = await _iosProviderMessage(
+          'coreStatus',
+          timeout: const Duration(seconds: 2),
+        );
+        final status = response['status'];
+        if (status is Map) {
+          if (status['running'] == true) return;
+          final startError = (response['coreStartError'] as String? ?? '')
+              .trim();
+          if (startError.isNotEmpty) {
+            throw _IosCoreStartFailure(startError);
+          }
+          if (status['starting'] != true) {
+            final error = (status['error'] as String? ?? '').trim();
+            if (error.isNotEmpty && error != 'core not started') {
+              lastError = error;
+            }
+          }
+        }
+      } on _IosCoreStartFailure catch (error) {
+        throw StateError(error.message);
+      } on TimeoutException {
+        // The provider pipe becomes available as the extension starts.
+      } on StateError catch (error) {
+        lastError = error.message;
+      } catch (_) {}
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+    throw StateError(lastError ?? '等待 iOS 扩展核心启动超时');
+  }
+
+  Future<void> _iosEnsureCoreRunningWithRestart({
+    required bool canRestart,
+  }) async {
+    try {
+      await _iosEnsureCoreRunning();
+      return;
+    } catch (error) {
+      if (!canRestart) rethrow;
+      try {
+        await _iosProviderMessage(
+          'coreStart',
+          timeout: const Duration(seconds: 25),
+        );
+      } catch (_) {
+        rethrow;
+      }
+      await _iosEnsureCoreRunning();
+    }
+  }
+
+  Future<void> _iosEnsureExtensionReady({String? deviceName}) async {
+    final before = await _iosVpnStatus();
+    await _iosEnsureVpnStarted(deviceName: deviceName);
+    await _iosEnsureCoreRunningWithRestart(
+      canRestart: before == 'connected',
+    );
+    await _iosRefreshStorageFromProvider();
+  }
+
+  Future<String> _iosPortalUrl() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return normalizeAccountServiceUrl(
+        prefs.getString(accountServiceUrlPreference) ?? '',
+      );
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<Map<String, dynamic>> _iosAccountRequest(
+    String action, {
+    String? key,
+    Map<String, dynamic>? payload,
+    Duration timeout = const Duration(seconds: 35),
+  }) async {
+    final portalUrl = await _iosPortalUrl();
+    final message = <String, dynamic>{
+      'cmd': 'account',
+      'action': action,
+      'portalUrl': portalUrl,
+      'key': ?key,
+      'payload': ?payload,
+    };
+    final response = await _iosProviderMessage(
+      jsonEncode(message),
+      timeout: timeout,
+    );
+    if (response['ok'] != true) {
+      final code = response['code'] as String? ?? 'error';
+      final error = response['error'] as String? ?? '账号服务请求失败';
+      throw _IosAccountFailure(code, error);
+    }
+    final result = response['result'];
+    if (result is Map) return Map<String, dynamic>.from(result);
+    return <String, dynamic>{'value': result};
+  }
+
+  Future<void> _iosAccountAction(String action, {String? key}) async {
+    try {
+      final result = await _iosAccountRequest(action, key: key);
+      if (action == 'check' || action == 'activate') {
+        final publicKey = result['publicKey'] as String? ?? '';
+        final username = result['username'] as String? ?? '';
+        if (publicKey.isNotEmpty &&
+            _devicePublicKey.isNotEmpty &&
+            publicKey != _devicePublicKey) {
+          _activated = false;
+          _accountName = '';
+          _accountVerified = false;
+          _clearAccountPeers();
+          throw StateError('官网认证响应与本机身份不匹配');
+        }
+        if (publicKey.isNotEmpty && _devicePublicKey.isEmpty) {
+          _devicePublicKey = publicKey;
+        }
+        _activated = publicKey.isNotEmpty && username.isNotEmpty;
+        _accountName = _activated ? username : '';
+        _accountVerified = _activated;
+        if (!_accountVerified) {
+          _clearAccountPeers();
+          throw StateError('官网认证响应与本机身份不匹配');
+        }
+      }
+    } on _IosAccountFailure catch (error) {
+      if (error.code == 'auth' ||
+          error.message.contains('尚未激活') ||
+          error.message.contains('解绑') ||
+          error.message.contains('不可用')) {
+        _activated = false;
+        _accountName = '';
+        _accountVerified = false;
+        _clearAccountPeers();
+      }
+      throw StateError(error.message);
+    }
+  }
+
+  Future<Map<String, dynamic>> _iosProviderMessage(
+    String message, {
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
+    Map<String, dynamic>? payload;
+    try {
+      final raw = await _iosRuntime!.invokeMethod<Map>('providerRequest', {
+        'message': message,
+        'timeout': timeout.inMilliseconds / 1000.0,
+      });
+      if (raw != null) payload = Map<String, dynamic>.from(raw);
+    } on PlatformException catch (error) {
+      throw StateError(_iosErrorMessage(error));
+    }
+    if (payload == null) throw StateError('iOS Extension 无响应');
+    if (payload['responseTimedOut'] == true) {
+      throw TimeoutException('iOS Extension provider 超时');
+    }
+    if (payload['responseIsNil'] == true) {
+      throw StateError('iOS Extension 尚未就绪');
+    }
+    final json = payload['responseJSON'];
+    if (json is Map) return Map<String, dynamic>.from(json);
+    final text = payload['response'] as String? ?? '';
+    if (text.isEmpty) throw StateError('iOS Extension 返回为空');
+    final decoded = jsonDecode(text);
+    if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    throw StateError('iOS Extension 返回格式无效');
+  }
+
+  Future<bool> _iosSamePath(String left, String right) async {
+    if (left == right) return true;
+    var a = left;
+    var b = right;
+    try {
+      a = await Directory(left).resolveSymbolicLinks();
+    } catch (_) {}
+    try {
+      b = await Directory(right).resolveSymbolicLinks();
+    } catch (_) {}
+    return a == b;
+  }
+
+  Future<Map<String, dynamic>> _iosRefreshStorageFromProvider() async {
+    final info = await _iosProviderMessage(
+      'storageInfo',
+      timeout: const Duration(seconds: 5),
+    );
+    if (info['ok'] != true) {
+      throw StateError(info['error'] as String? ?? 'storageInfo failed');
+    }
+    final dataDir = (info['dataDir'] as String? ?? '').trim();
+    final shared = info['shared'] == true;
+    var direct = false;
+    if (shared && dataDir.isNotEmpty && _iosAppGroupDataDir.isNotEmpty) {
+      direct = await _iosSamePath(dataDir, _iosAppGroupDataDir);
+    }
+    _iosDirectDataAccess = direct;
+    if (dataDir.isNotEmpty) _directory = dataDir;
+    _initialized = info['initialized'] == true;
+    _devicePublicKey = info['publicKey'] as String? ?? '';
+    _accountName = info['accountName'] as String? ?? '';
+    _activated = info['activated'] == true;
+    return info;
+  }
+
+  Future<void> _iosLoadProviderControlInfo() async {
+    final info = await _iosProviderMessage(
+      'controlInfo',
+      timeout: const Duration(seconds: 5),
+    );
+    if (info['ok'] != true) {
+      throw StateError(info['error'] as String? ?? 'controlInfo failed');
+    }
+    _iosControlDir = (info['dataDir'] as String? ?? '').trim();
+    _iosControlPassKey = info['passKey'] as String? ?? '';
+    _iosControlCert = info['controlCertPEM'] as String? ?? '';
+    _iosControlGrpcAddr =
+        (info['grpcAddr'] as String? ?? '').trim().isEmpty
+        ? '127.0.0.1:9000'
+        : (info['grpcAddr'] as String).trim();
+    if (_iosControlDir.isNotEmpty) _directory = _iosControlDir;
+    if (_iosControlPassKey.isEmpty || _iosControlCert.isEmpty) {
+      throw StateError('无法读取核心控制凭据');
+    }
+  }
+
+  Future<void> _discoverIOS(SharedPreferences prefs) async {
+    await _iosVpnStatus().catchError((Object _) => 'invalid');
+    if (directoryOverride != null) {
+      _directory = directoryOverride!;
+      _iosDirectDataAccess = true;
+      _initialized = await File('$_directory/config/core.ini').exists();
+      await _readDevicePublicKey();
+      await _discoverAccount();
+      return;
+    }
+    Map<String, dynamic> storage = const {};
+    try {
+      storage = await _iosCall('storageInfo');
+    } catch (error) {
+      developer.log(
+        'iOS storage info unavailable',
+        name: 'gullix.ios',
+        error: error,
+      );
+    }
+    final sharedDir = (storage['sharedDataDir'] as String? ?? '').trim();
+    _iosAppGroupAvailable =
+        storage['appGroupAvailable'] == true && sharedDir.isNotEmpty;
+    _iosAppGroupDataDir = sharedDir;
+    if (_iosAppGroupAvailable) {
+      _directory = sharedDir;
+      _iosDirectDataAccess = true;
+      _initialized = await File('$_directory/config/core.ini').exists();
+      await _readDevicePublicKey();
+      await _discoverAccount();
+    } else {
+      _directory = '';
+      _iosDirectDataAccess = false;
+      _initialized = false;
+      if (_iosVpnActive) {
+        try {
+          await _iosRefreshStorageFromProvider();
+        } catch (_) {}
+      }
     }
   }
 
@@ -205,11 +579,41 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
     final now = DateTime.now();
     if (_disposed ||
         !_activated ||
+        (_iosMode && !_iosVpnActive) ||
         _nextAccountPeersRefresh?.isAfter(now) == true) {
       return false;
     }
     _nextAccountPeersRefresh = now.add(const Duration(seconds: 30));
     final revision = _accountRevision;
+    if (_iosMode) {
+      try {
+        final result = await _serializedAccount(() async {
+          if (_disposed || revision != _accountRevision) return null;
+          return _iosAccountRequest('peers');
+        });
+        if (result == null || _disposed || revision != _accountRevision) {
+          return false;
+        }
+        final peers = <String, String>{};
+        for (final entry in result.entries) {
+          final value = entry.value;
+          if (value is! String) return false;
+          peers[entry.key] = value;
+        }
+        _accountPeers = Map.unmodifiable(peers);
+        _accountPeersUntil = DateTime.now().add(const Duration(seconds: 90));
+        return true;
+      } on _IosAccountFailure catch (error) {
+        if (error.code == 'auth') {
+          _accountPeers = const {};
+          _accountPeersUntil = null;
+          return true;
+        }
+        return false;
+      } catch (_) {
+        return false;
+      }
+    }
     final directory = _directory;
     try {
       final result = await _serializedAccount(() async {
@@ -246,6 +650,10 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
   }
 
   Future<void> _accountAction(String action, {String? key}) async {
+    if (_iosMode) {
+      await _iosAccountAction(action, key: key);
+      return;
+    }
     await _serializedAccount(() async {
       final process = await Process.start(
         await _binary('gullix-init'),
@@ -293,6 +701,13 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
   @override
   Future<void> activate(String key) async {
     if (!_initialized) throw StateError('请先创建本机身份');
+    if (_iosMode) {
+      await _iosEnsureExtensionReady();
+      await _iosAccountAction('activate', key: key.trim());
+      await _iosRefreshStorageFromProvider();
+      _clearAccountPeers();
+      return;
+    }
     await _accountAction('activate', key: key.trim());
     _clearAccountPeers();
   }
@@ -301,6 +716,25 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
   Future<void> unbindAccount() async {
     if (!_initialized) throw StateError('请先创建本机身份');
     if (!activated) throw StateError('当前设备尚未激活');
+    if (_iosMode) {
+      final before = await _iosVpnStatus();
+      final startedHere = before != 'connected';
+      await _iosEnsureExtensionReady();
+      try {
+        await _iosAccountAction('unbind');
+      } finally {
+        if (startedHere) {
+          try {
+            await stop();
+          } catch (_) {}
+        }
+      }
+      _activated = false;
+      _accountName = '';
+      _accountVerified = false;
+      _clearAccountPeers();
+      return;
+    }
     await _serializedAccount(() async {
       final process = await Process.start(
         await _binary('gullix-init'),
@@ -496,13 +930,26 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
     if (requireActivation && !_accountVerified) {
       await _accountAction('check');
     }
-    final config = _parseIni(
-      await File('$_directory/config/core.ini').readAsString(),
-    );
-    final key = config['KeyConfig']?['PassKey'] ?? '';
+    String key;
+    String endpoint;
+    List<int> certificates;
+    if (_iosMode && !_iosDirectDataAccess) {
+      await _iosLoadProviderControlInfo();
+      key = _iosControlPassKey;
+      endpoint = _iosControlGrpcAddr;
+      certificates = utf8.encode(_iosControlCert);
+    } else {
+      final config = _parseIni(
+        await File('$_directory/config/core.ini').readAsString(),
+      );
+      key = config['KeyConfig']?['PassKey'] ?? '';
+      endpoint =
+          config['CommonConfig']?['CoreGRPCAddr'] ?? '127.0.0.1:9000';
+      final cert = File('$_directory/config/control-cert.pem');
+      if (!await cert.exists()) throw StateError('核心尚未启动，未找到本地控制证书');
+      certificates = await cert.readAsBytes();
+    }
     if (key.isEmpty) throw StateError('本地通信密钥为空，配置需要修复');
-    final endpoint =
-        config['CommonConfig']?['CoreGRPCAddr'] ?? '127.0.0.1:9000';
     final split = endpoint.lastIndexOf(':');
     if (split < 1) throw StateError('控制接口地址无效');
     final host = endpoint
@@ -516,9 +963,6 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
     final port = int.parse(endpoint.substring(split + 1));
     _controlHost = host;
     _controlPort = port;
-    final cert = File('$_directory/config/control-cert.pem');
-    if (!await cert.exists()) throw StateError('核心尚未启动，未找到本地控制证书');
-    final certificates = await cert.readAsBytes();
     await _closeChannel();
     if (_disposed) return;
     _channel = ClientChannel(
@@ -688,6 +1132,20 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
       }
     }
 
+    if (_iosMode) {
+      try {
+        final response = await _iosProviderMessage(
+          'coreStatus',
+          timeout: const Duration(seconds: 3),
+        );
+        final status = response['status'];
+        if (status is Map) {
+          final version = (status['coreVersion'] as String? ?? '').trim();
+          if (version.isNotEmpty) return version;
+        }
+      } catch (_) {}
+      return null;
+    }
     final process = await Process.start(await _binary('gullix-core'), [
       '--version',
     ]);
@@ -715,6 +1173,14 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
     if (_androidRuntime != null && !await _androidReady()) {
       if (_channel != null) await _closeChannel();
       throw const CoreIdle();
+    }
+    if (_iosMode) {
+      final status = await _iosVpnStatus();
+      if (status != 'connected') {
+        if (_channel != null) await _closeChannel();
+        throw const CoreIdle();
+      }
+      _iosVpnActive = true;
     }
     try {
       if (_client == null || !_subscribed) await _attach();
@@ -751,7 +1217,8 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
         tunEnabled:
             config.data.tunOn &&
             (!Platform.isAndroid ||
-                await _runtime.invokeMethod<bool>('isVpnReady') == true),
+                await _runtime.invokeMethod<bool>('isVpnReady') == true) &&
+            (!_iosMode || _iosVpnActive),
         preferIPv6: preferIPv6,
         networkSummary: network.network,
         publicKey: config.data.publicKey,
@@ -804,6 +1271,20 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
           }
         }
       }
+      if (_iosMode) {
+        String status = '';
+        try {
+          status = await _iosVpnStatus();
+        } catch (_) {}
+        if (status.isNotEmpty && status != 'connected') {
+          throw const CoreIdle();
+        }
+        if (e is GrpcError &&
+            (e.code == StatusCode.deadlineExceeded ||
+                e.code == StatusCode.unavailable)) {
+          throw const CoreCommunicationError();
+        }
+      }
       rethrow;
     }
   }
@@ -835,6 +1316,11 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
   @override
   Future<void> createIdentity(String name) async {
     if (_initialized) throw StateError('已有身份，拒绝覆盖');
+    if (_iosMode) {
+      await _iosEnsureExtensionReady(deviceName: name);
+      if (!_initialized) throw StateError('身份初始化未完成');
+      return;
+    }
     final binary = await _binary('gullix-init');
     await Directory(_directory).create(recursive: true);
     final result = await Process.run(
@@ -852,6 +1338,9 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
 
   @override
   Future<void> chooseExisting() async {
+    if (_iosMode) {
+      throw StateError('iOS 不支持选择数据目录；身份由 Packet Tunnel 共享或创建');
+    }
     final path = await FilePicker.getDirectoryPath(
       dialogTitle: '选择包含 config/core.ini 的 Gullix 数据目录',
     );
@@ -874,6 +1363,17 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
   @override
   Future<void> start() async {
     _stoppedIntentionally = false;
+    if (_iosMode) {
+      await _iosEnsureExtensionReady();
+      if (!_initialized) throw StateError('请先创建或选择本机身份');
+      if (requireActivation && !_accountVerified) {
+        await _accountAction('check');
+      }
+      if (_disposed) return;
+      await _attach();
+      _iosVpnActive = true;
+      return;
+    }
     if (!_initialized) throw StateError('请先创建或选择本机身份');
     if (requireActivation) await _accountAction('check');
     if (_disposed) return;
@@ -1018,6 +1518,21 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
 
   @override
   Future<void> stop() async {
+    if (_iosMode) {
+      _stoppedIntentionally = true;
+      await _closeChannel();
+      try {
+        await _iosCall('stop');
+        await _iosWaitForVpnStopped();
+      } catch (_) {
+        _stoppedIntentionally = false;
+        rethrow;
+      }
+      _iosVpnActive = false;
+      _iosControlPassKey = '';
+      _iosControlCert = '';
+      return;
+    }
     if (_androidRuntime != null) {
       _stoppedIntentionally = true;
       try {
@@ -1105,6 +1620,11 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
 
   @override
   Future<void> restart() async {
+    if (_iosMode) {
+      await stop();
+      await start();
+      return;
+    }
     if (_androidRuntime != null) {
       await stop();
       await start();
@@ -1430,6 +1950,18 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
 
   @override
   Future<void> setTunEnabled(bool enabled) async {
+    if (_iosMode) {
+      if (!enabled) {
+        throw StateError('iOS 上 TUN 随 Packet Tunnel 运行；停止核心/Tunnel 可关闭 TUN');
+      }
+      if (!activated) throw StateError('请先激活设备');
+      await _iosEnsureExtensionReady();
+      if (!_initialized) throw StateError('请先创建或选择本机身份');
+      if (requireActivation && !_accountVerified) {
+        await _accountAction('check');
+      }
+      if (_client == null || !_subscribed) await _attach();
+    }
     if (Platform.isAndroid &&
         enabled &&
         !await _startAndroidVpn(requestPermission: true)) {
@@ -1471,6 +2003,7 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
   @override
   Future<List<PeerHistory>> connectionHistory(CoreSnapshot snapshot) async {
     if (snapshot.publicKey.isEmpty) return [];
+    if (_iosMode && !_iosDirectDataAccess) return [];
     final history = File('$_directory/tmp/jetty_nat_history.jsonl');
     if (!await history.exists()) return [];
     final file = await history.open();
@@ -1566,32 +2099,44 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
   Future<Map<String, dynamic>> _deviceAction(
     String action,
     Map<String, dynamic> input,
-  ) => _serializedAccount(() async {
-    final process = await Process.start(
-      await _binary('gullix-init'),
-      ['--dir', _directory, '--account', action],
-      environment: await gulixInitEnvironment(),
-      includeParentEnvironment: true,
-      runInShell: false,
-    );
-    final output = process.stdout.transform(utf8.decoder).join();
-    final errors = process.stderr.transform(utf8.decoder).join();
-    process.stdin.write(jsonEncode(input));
-    await process.stdin.close();
-    final exit = await process.exitCode;
-    final result = await output;
-    final failure = await errors;
-    if (exit != 0) {
-      throw StateError(
-        failure.trim().isEmpty ? '账号服务请求失败，请稍后重试' : failure.trim(),
+  ) {
+    if (_iosMode) {
+      return _serializedAccount(() async {
+        if (!_iosVpnActive) throw StateError('请先启动核心');
+        try {
+          return await _iosAccountRequest(action, payload: input);
+        } on _IosAccountFailure catch (error) {
+          throw StateError(error.message);
+        }
+      });
+    }
+    return _serializedAccount(() async {
+      final process = await Process.start(
+        await _binary('gullix-init'),
+        ['--dir', _directory, '--account', action],
+        environment: await gulixInitEnvironment(),
+        includeParentEnvironment: true,
+        runInShell: false,
       );
-    }
-    final decoded = jsonDecode(result);
-    if (decoded is! Map<String, dynamic>) {
-      throw StateError('账号服务响应无效');
-    }
-    return decoded;
-  });
+      final output = process.stdout.transform(utf8.decoder).join();
+      final errors = process.stderr.transform(utf8.decoder).join();
+      process.stdin.write(jsonEncode(input));
+      await process.stdin.close();
+      final exit = await process.exitCode;
+      final result = await output;
+      final failure = await errors;
+      if (exit != 0) {
+        throw StateError(
+          failure.trim().isEmpty ? '账号服务请求失败，请稍后重试' : failure.trim(),
+        );
+      }
+      final decoded = jsonDecode(result);
+      if (decoded is! Map<String, dynamic>) {
+        throw StateError('账号服务响应无效');
+      }
+      return decoded;
+    });
+  }
 
   @override
   Future<List<Friend>> friendList() async =>
@@ -1809,4 +2354,15 @@ class AppError {
     if (error is GrpcError) return error.message ?? '本地核心通信失败';
     return error.toString();
   }
+}
+
+class _IosCoreStartFailure implements Exception {
+  _IosCoreStartFailure(this.message);
+  final String message;
+}
+
+class _IosAccountFailure implements Exception {
+  _IosAccountFailure(this.code, this.message);
+  final String code;
+  final String message;
 }
