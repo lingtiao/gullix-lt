@@ -12,6 +12,7 @@ import '../core/release.dart';
 import '../core/models.dart';
 import '../core/peer_permission_rules.dart';
 import 'desktop.dart';
+import 'ios_diagnostics.dart';
 part 'pages.dart';
 part 'dialogs.dart';
 part 'network_map.dart';

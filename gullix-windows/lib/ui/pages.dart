@@ -1990,6 +1990,23 @@ extension _Pages on _GullixShellState {
                 child: Text(c.tr('管理黑名单', 'Manage blacklist')),
               ),
             ),
+            if (ios) ...[
+              const Divider(),
+              settingRow(
+                Icons.bug_report_outlined,
+                c.tr('iOS 诊断', 'iOS diagnostics'),
+                c.tr(
+                  '采集 App Group、VPN、Extension、路由/包桥和 gRPC 探针结果；不显示私钥或 PassKey。',
+                  'Collect App Group, VPN, extension, route/bridge and gRPC probe results; private keys and passkeys are never shown.',
+                ),
+                TextButton(
+                  onPressed: c.busy
+                      ? null
+                      : () => showIosDiagnostics(context, c),
+                  child: Text(c.tr('采集诊断', 'Collect')),
+                ),
+              ),
+            ],
           ],
         ),
       ),

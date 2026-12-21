@@ -152,12 +152,28 @@ iOS 不能执行 `ip route`，也不能读取完整系统路由表；需要单�
 - C API（`ioslib`）导出：`gullix_core_start/stop/status_json/tun_config_json/attach_tun/detach_tun/bridge_magic/bridge_status_json/bridge_probe/free`；所有返回字符串由 Swift 调用 `gullix_core_free` 释放。
 - Loopback gRPC App→Extension 仍作为 Phase 2 候选；Phase 1 只通过 `coreStatus` 报告 gRPC 地址与监听结果，不做 Dart gRPC 客户端探测。
 
+### 3.5.2 Phase 2 控制面与正式客户端接入
+
+- App Group：`group.top.t2t.gullix.gullixDesktop` 已写入 Runner 与 Extension 的 entitlements；Swift `GullixStorage` 优先解析 `<group>/Library/Application Support/Gullix`。Extension 首次启动时若共享目录尚无 `config/core.ini`，会把 Phase 1 私有容器中的 `config` 目录复制到共享目录以保留已有身份；若共享配置存在但无身份，则回退到私有目录并记录原因，不覆盖任何文件。App 无法访问 Extension 私有目录时，使用 provider IPC 回退。
+- App 入口：正式构建使用 `lib/main.dart`（`-t lib/main.dart`），保留 `lib/main_ios_poc.dart` 作为 Phase 0/1 诊断入口。原生频道保留 `gullix/ios_poc`，新增正式 `gullix/ios`；两者共用 AppDelegate handler，并保留 Phase 0 的 Ping 和 C-API 诊断命令。
+- 原生方法：`status`、`start`（可带 `deviceName`）、`stop`、`storageInfo`、`providerRequest`（任意 provider 消息与超时）、`openSettings`，以及 PoC 的 `ping/coreStatus/coreStart/coreStop/routeTest/bridgeTest/version`。
+- Extension provider 新增：`storageInfo`、`controlInfo`（含本地控制 PassKey/证书，仅供 App 内部使用，DTO 不写日志）、`bridgeStatus`、JSON `{"cmd":"account", ...}` 账号操作。`ioslib` 新增 C API `gullix_control_info_json`、`gullix_account_action_json`，账号动作在 Extension 进程内复用 `account.Client`（activate/check/peers/unbind/friend/share/trust），不再启动 `gullix-init` 子进程；Portal URL 优先取 App 传入的自定义值，否则读共享 `config/account-service-url`。
+- 正式 `NativeGateway` 的 iOS 分支：
+  - `discover()` 优先读取 App Group 共享文件；App Group 不可用时通过 `storageInfo` provider 回退，不把 App 私有目录当作核心目录；
+  - `createIdentity(name)` 通过启动 Tunnel（`providerConfiguration.deviceName`）让 Extension 自动创建身份；已有身份不覆盖（App Group/私有目录迁移保留）；
+  - `activate/unbindAccount/refreshAccountPeers/friend/share/trust` 在 iOS 走 provider JSON；激活与解绑在需要时先启动 Extension；
+  - `start()` 启动/恢复 Packet Tunnel，等待 VPN connected 与核心 running，再通过 loopback gRPC（ControlInfo 提供 PassKey/证书和地址）调用现有 `CoreEngineClient`；`stop()` 停止 Packet Tunnel；`refresh()` 在 VPN 未连接时抛 `CoreIdle`；
+  - UI 使用统一的移动布局（`android || ios`），Android 专属文字/按钮按平台区分；TUN 在 iOS 上随 Packet Tunnel 运行，设置页显示状态并禁用单独关闭开关，停止核心/Tunnel 即关闭 TUN；自动路由与权限页面继续通过 gRPC 工作。
+- 账号激活仍按现有产品流程（`requireActivation=true`）；没有激活 Key 时不通过 UI 启动核心。设置页新增 iOS 诊断面板，可采集 App Group/VPN/Extension `storageInfo`/`coreStatus`/`routeTest`/`bridgeTest`，并通过 `controlInfo` 发起最小 loopback gRPC `GetVersion`/`GetViewInfo` 探针；诊断面板不显示私钥或 PassKey，诊断启动/停止按钮不代替正式引导与激活流程。
+- 尚未实现/待验证：身份文件导入（从外部容器导入）未在 iOS UI 提供；真机 App Group 权限和 loopback gRPC 可用性需复测，失败时依据日志回退到 provider-only 路径。
+
 ### 3.6 身份、配置与数据
 
-- 数据目录：Phase 1 暂用 Extension 自己的 Application Support 目录（`Application Support/Gullix`，由 Swift 创建后传入 Go；Go 以 `os.Chdir` 进入该目录并自动初始化核心配置/身份，已有身份不覆盖）；App Group 共享容器、Keychain 包装与 App/Extension 共享配置留到 Phase 2。
-- 私钥保护：核心身份私钥文件使用 iOS Data Protection（至少 `NSFileProtectionCompleteUnlessOpen` 或 Keychain 包装；PoC 阶段先验证 App Group 权限）。
+- 数据目录：Phase 1 使用扩展私有 `Application Support/Gullix`；Phase 2 优先使用 App Group 容器 `<group>/Library/Application Support/Gullix`，失败时回退到私有目录。Go 以 `os.Chdir` 进入该目录并自动初始化核心配置/身份，已有身份不覆盖；App 与 Extension 共享同一 `core.ini`、账号凭据和路由设置，私有目录回退时 App 只能通过 provider IPC 读取/操作。
+- 身份名称：首次创建身份时由 App 通过 `providerConfiguration.deviceName` 传入；已有身份保持原名，常驻改名通过既有 gRPC `UpdateConfig` 完成。
+- 私钥保护：核心身份私钥仍由 Go 以 0600 文件权限保存在数据目录，未迁移到 Keychain；"私钥与 PassKey 不进入日志/UI 诊断 JSON"是当前硬约束，Keychain 包装留待 Phase 3。
 - 不修改系统 `/etc/hosts`、不请求系统级 root 文件；TUN 设置由 Extension 管理。
-- 账户激活/HTTPS、灯塔发现与现有账户服务 URL 逻辑复用 Go 核心；网络权限与 ATS 配置按 iOS 要求声明（随 PoC 验证）。
+- 账户激活/HTTPS、灯塔发现与现有账户服务 URL 逻辑复用 Go 核心；iOS 账号操作经 Extension provider 使用同一 `account.Client`，不依赖 App 侧文件写权限或 `gullix-init` 子进程。
 
 ### 3.7 Flutter 客户端改造
 
@@ -165,11 +181,10 @@ iOS 不能执行 `ip route`，也不能读取完整系统路由表；需要单�
 - 新增 Swift 原生插件/通道（如 `gullix/ios`）：
   - `vpnStatus` / `startVpn` / `stopVpn` / `sendProviderMessage` / `dataDir`；
   - 不暴露任何密钥到日志或 UI。
-- Dart `NativeGateway` 增加 `Platform.isIOS` 分支：
-  - 不再走 `Process.start`；改为向原生插件查询 VPN/核心状态，再连接 gRPC；
-  - `gateway.demo` 行为、`coreAutoStartSupported`、`ownsProcess` 等按 iOS 语义调整；
-  - UI 在 iOS 上复用现有设备/权限/自动路由页面；不显示桌面安装程序/更新提示。
-- 测试：Dart 单元/Widget 测试用 fake gateway 覆盖 iOS 分支；真机需要实际 VPN 授权与 Extension 通信。
+- 正式入口 `lib/main.dart` 可以在 iOS 启动；桌面初始化 `initializeDesktop` 在 iOS 直接返回，`window_manager`/`tray_manager`/`launch_at_startup` 调用均按 `Platform.isIOS` 守卫；`openDataDirectory`、系统自启动、窗口控制等桌面动作在 iOS 为空操作。
+- Dart `NativeGateway` 使用 `Platform.isIOS` 分支（支持注入 `iosRuntimeOverride/iosModeOverride` 单测）：不调用 `Process.start`；先通过 `gullix/ios` 启动/检查 Packet Tunnel，再连接 gRPC；`ownsProcess` 反映 VPN/Tunnel 活跃状态；`gateway.demo`、`coreAutoStartSupported`、`restarts` 等按 iOS 语义处理。
+- iOS UI 使用移动布局（底部导航），保留设备列表、权限、自动路由、TUN/路由设置页；Android 专属电池设置/VPN 设置按钮不显示，iOS 显示系统设置入口；TUN 开关在 iOS 为只读显示（随 Packet Tunnel 生命周期）。
+- 测试：新增 `test/ios_gateway_test.dart` 覆盖 App Group 直接发现、provider 回退身份创建、provider 账号激活、`coreVersion` provider 回退（不启动本地进程）；桌面/Android 原有 gateway 测试保持通过。
 
 ## 4. TrollStore 打包与分发
 
@@ -179,8 +194,9 @@ iOS 不能执行 `ip route`，也不能读取完整系统路由表；需要单�
   2. Ruby `xcodeproj` 脚本在 `Runner.xcodeproj` 中新增 `GullixTunnel` app-extension target（含 `NetworkExtension.framework`、Info.plist、entitlements、Embed App Extensions copy phase）；
   3. `flutter build ios --release --no-codesign -t <entry>` 或 xcodebuild archive（无签名）；
   4. 后处理：为 Extension/App 写入 entitlements（`codesign --force --sign - --entitlements ...` 或 `ldid -S...`），签名内嵌 framework；
-  5. 打包 `Payload/Gullix.app` → `Gullix-26.3.0-ios-trollstore-poc.ipa`，生成 `.sha256`，上传 GitHub Release 与 Actions artifact；
+  5. 打包 `Payload/Gullix.app` → `Gullix-26.3.0-ios-trollstore-poc.ipa`（Phase 1 PoC，保留）或 `Gullix-26.3.0-ios-trollstore.ipa`（Phase 2 正式 App），生成 `.sha256`，上传 GitHub Release 与 Actions artifact；
   6. 真机用 TrollStore 安装 IPA；检查 VPN 权限弹窗、Extension 启动、Ping 返回。
+- Phase 2 新增独立 workflow `.github/workflows/ios-trollstore.yml`，由 `ios-p2-*` tag 触发，构建 `-t lib/main.dart`，资产名为 `Gullix-26.3.0-ios-trollstore.ipa` 和 `.ipa.sha256`，**不覆盖** Phase 1 的 PoC 资产。CI 同时校验 App Group、`application-identifier`/team、network extension、Go 核心标记、正式 gateway 标记和签名后 entitlements。
 - 注意：
   - TrollStore 能绕过普通安装签名，但 **NetworkExtension entitlement 是否被系统接受、appex 是否能启动仍需真机实测**；
   - Phase 0 真机结论（iOS 16.6.1 / TrollStore 2）：安装、NetworkExtension entitlement、VPN 启动与状态均通过；最初 Ping 空响应的根因是自签时缺少 `com.apple.application-identifier` / `com.apple.developer.team-identifier`，导致 `nesessionmanager` 拒绝 App→Extension 的 provider IPC，与主线程调用、`handleAppMessage` 实现或 bundle id 无关。CI 现在会校验 App 与 Extension 的这两个 key 及 team 一致性；
@@ -208,9 +224,10 @@ iOS 不能执行 `ip route`，也不能读取完整系统路由表；需要单�
 
 ## 7. 下一步
 
-先执行 **Phase 1**：已完成 corelib 抽取、iOS packet bridge/虚拟路由与 c-archive 构建链路；在用户真机复验新 IPA（核心启停、Ping、routeTest、bridgeTest）通过后，再进入 Phase 2 的 Flutter `NativeGateway`、App Group/身份共享、完整 gRPC 控制面和多 peer/共享 LAN 实网验证。
+Phase 2 代码、构建链路和发布时间线已实现（`ios-p2-*`、正式入口、App Group/控制面/诊断）。下一步需在用户真机复验：安装新 IPA → 查看 App Group/VPN 状态 → 创建/激活身份或使用本地测试路径 → gRPC 连接 → routeTest/bridgeTest → 如有可达测试 peer 再验证真实 TUN/共享 LAN。当前 iPhone 在最终阶段不可达（Ping/SSH 超时），且真实 TUN 验证需要测试 activation/peer 方案；在没有这些信息前，不将空隧道探针当作真实流量通过。
 
-需要用户提供/确认：
-- 设备 iOS 具体版本与越狱类型（Dopamine / palera1n rootless/rootful / 其他）及 TrollStore 版本；
+需要用户确认/确认：
+- 提供可达的测试 peer（地址、公钥、权限/共享 LAN 配置），且不使用生产激活/灯塔/生产 state；
+- 如需真实 TUN 验证但无激活 Key，确认是否允许使用临时本地诊断/无激活测试构建；
 - 是否能配合安装 PoC IPA、授权 VPN 配置并回报错误日志/截图；
 - 如 Phase 0 失败，是否接受测试方案 B（越狱直跑 + utun）。
