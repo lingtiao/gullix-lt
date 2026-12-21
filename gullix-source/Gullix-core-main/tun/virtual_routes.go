@@ -90,7 +90,7 @@ func IncludedRoutesFor(extra []string) (included []string, rejected []string) {
 		seen[cidr] = true
 		valid = append(valid, cidr)
 	}
-	sort.Strings(valid)
+	sortRouteCIDRs(valid)
 	included = append(included, valid...)
 	return included, rejected
 }
@@ -112,8 +112,22 @@ func VirtualManagedRoutes() []string {
 	for cidr := range virtualRoutes.entries {
 		result = append(result, cidr)
 	}
-	sort.Strings(result)
+	sortRouteCIDRs(result)
 	return result
+}
+
+func sortRouteCIDRs(routes []string) {
+	sort.Slice(routes, func(i, j int) bool {
+		left, leftErr := netip.ParsePrefix(routes[i])
+		right, rightErr := netip.ParsePrefix(routes[j])
+		if leftErr != nil || rightErr != nil {
+			return routes[i] < routes[j]
+		}
+		if cmp := left.Addr().Compare(right.Addr()); cmp != 0 {
+			return cmp < 0
+		}
+		return left.Bits() < right.Bits()
+	})
 }
 
 func addVirtualRoute(route ManagedRoute) error {
@@ -162,7 +176,11 @@ func deleteVirtualRoute(route ManagedRoute) error {
 // ip. It is used by the iOS packet bridge to map shared-LAN traffic to a peer.
 func VirtualRouteFor(ip net.IP) (ManagedRoute, bool) {
 	addr, ok := netip.AddrFromSlice(ip)
-	if !ok || !addr.Is4() {
+	if !ok {
+		return ManagedRoute{}, false
+	}
+	addr = addr.Unmap()
+	if !addr.Is4() {
 		return ManagedRoute{}, false
 	}
 	virtualRoutes.mu.RLock()

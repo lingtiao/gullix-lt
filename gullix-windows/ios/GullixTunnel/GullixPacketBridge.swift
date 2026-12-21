@@ -1,4 +1,5 @@
 import Foundation
+import Dispatch
 import NetworkExtension
 import Darwin
 
@@ -38,6 +39,18 @@ final class GullixPacketBridge {
   /// is the Go end and ownership is transferred to the caller; on attach
   /// failure the caller must close it (the Go C API also closes on failure).
   func start(packetFlow: NEPacketTunnelFlow, magic: String) throws -> Int32 {
+    var alreadyRunning = false
+    queue.sync {
+      alreadyRunning = running
+    }
+    if alreadyRunning {
+      throw NSError(
+        domain: "GullixPacketBridge",
+        code: 1,
+        userInfo: [NSLocalizedDescriptionKey: "packet bridge is already running"]
+      )
+    }
+
     var fds: [Int32] = [0, 0]
     let result = socketpair(AF_UNIX, SOCK_DGRAM, 0, &fds)
     guard result == 0 else {
@@ -54,12 +67,7 @@ final class GullixPacketBridge {
     let swiftFdValue = fds[0]
     let cancelSemaphore = DispatchSemaphore(value: 0)
     let source = DispatchSource.makeReadSource(fileDescriptor: swiftFdValue, queue: queue)
-    var rejected = false
     queue.sync {
-      if running {
-        rejected = true
-        return
-      }
       running = true
       swiftFd = swiftFdValue
       self.packetFlow = packetFlow
@@ -83,15 +91,6 @@ final class GullixPacketBridge {
       }
       source.resume()
       armPacketFlowReadLocked()
-    }
-    if rejected {
-      Darwin.close(fds[0])
-      Darwin.close(fds[1])
-      throw NSError(
-        domain: "GullixPacketBridge",
-        code: 1,
-        userInfo: [NSLocalizedDescriptionKey: "packet bridge is already running"]
-      )
     }
     NSLog("GULLIX_POC_PACKET_BRIDGE_START goFd=%d", fds[1])
     return fds[1]
@@ -147,6 +146,7 @@ final class GullixPacketBridge {
 
   private func handlePacketsFromOSLocked(_ packets: [Data]) {
     guard running, swiftFd >= 0 else { return }
+    let descriptor = swiftFd
     for data in packets {
       guard !data.isEmpty else {
         dropped += 1
@@ -154,7 +154,7 @@ final class GullixPacketBridge {
       }
       packetsFromPacketFlow += 1
       let sent = data.withUnsafeBytes { buffer in
-        send(swiftFd, buffer.baseAddress, buffer.count, Int32(MSG_DONTWAIT))
+        send(descriptor, buffer.baseAddress, buffer.count, Int32(MSG_DONTWAIT))
       }
       if sent == data.count {
         datagramsToGo += 1
@@ -167,8 +167,9 @@ final class GullixPacketBridge {
 
   private func handleSocketReadable() {
     guard running, swiftFd >= 0 else { return }
+    let descriptor = swiftFd
     let count = readBuffer.withUnsafeMutableBytes { buffer in
-      recv(swiftFd, buffer.baseAddress, buffer.count, 0)
+      recv(descriptor, buffer.baseAddress, buffer.count, Int32(MSG_DONTWAIT))
     }
     if count <= 0 {
       if count < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR {
