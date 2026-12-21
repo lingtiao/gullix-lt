@@ -327,7 +327,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     switch command {
     case "coreStatus":
       var result = GullixCore.status()
-      result["swiftBridge"] = packetBridge?.status() ?? [:]
+      result["swiftBridge"] = packetBridge?.status() ?? [String: Any]()
       result["coreStartError"] = coreStartError ?? ""
       return result
     case "coreStart":
@@ -350,13 +350,13 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         coreStartError = result["error"] as? String ?? "core start failed"
       }
       var output = result
-      output["swiftBridge"] = packetBridge?.status() ?? [:]
+      output["swiftBridge"] = packetBridge?.status() ?? [String: Any]()
       output["coreStartError"] = coreStartError ?? ""
       return output
     case "coreStop":
       var result = GullixCore.stop()
       refreshRoutesLocked()
-      result["swiftBridge"] = packetBridge?.status() ?? [:]
+      result["swiftBridge"] = packetBridge?.status() ?? [String: Any]()
       result["coreStartError"] = coreStartError ?? ""
       return result
     case "routeTest":
@@ -370,15 +370,15 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
       config["settingsInFlight"] = settingsInFlight
       let included = config["includedRoutes"] as? [String] ?? []
       config["defaultRouteIncluded"] = included.contains { route in route.hasSuffix("/0") }
-      config["swiftBridge"] = packetBridge?.status() ?? [:]
+      config["swiftBridge"] = packetBridge?.status() ?? [String: Any]()
       return config
     case "bridgeTest":
       var result = GullixCore.bridgeProbe(timeoutMs: 2000)
-      result["swiftBridge"] = packetBridge?.status() ?? [:]
+      result["swiftBridge"] = packetBridge?.status() ?? [String: Any]()
       return result
     case "bridgeStatus":
       var result = GullixCore.bridgeStatus()
-      result["swiftBridge"] = packetBridge?.status() ?? [:]
+      result["swiftBridge"] = packetBridge?.status() ?? [String: Any]()
       return result
     default:
       return ["ok": false, "error": "unknown core command"]

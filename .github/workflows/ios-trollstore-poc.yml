@@ -189,11 +189,21 @@ jobs:
         if: failure()
         shell: bash
         run: |
+          # GitHub's default bash invocation uses -e -o pipefail. Keep this
+          # diagnostic step successful even when a grep finds no match.
+          set +e
           for log in "$RUNNER_TEMP/go-ios-build.log" "$RUNNER_TEMP/ios-build.log"; do
-            if [ -f "$log" ]; then
-              echo "--- $log tail ---"
-              tail -120 "$log"
-              grep -inE "error|failed|fatal|not found|no such file|cannot|unable|warning: " "$log" | tail -40 | while IFS= read -r line; do
+            [ -f "$log" ] || continue
+            echo "--- $log tail ---"
+            tail -120 "$log"
+            matches=$(grep -inE "error|failed|fatal|not found|no such file|cannot|unable|warning:|undefined symbol|ld:" "$log" | tail -80)
+            if [ -n "$matches" ]; then
+              printf '%s\n' "$matches" | while IFS= read -r line; do
+                line=${line//'%'/'%25'}
+                echo "::error::${line}"
+              done
+            else
+              tail -40 "$log" | while IFS= read -r line; do
                 line=${line//'%'/'%25'}
                 echo "::error::${line}"
               done
@@ -202,3 +212,4 @@ jobs:
           if [ ! -f "$RUNNER_TEMP/go-ios-build.log" ] && [ ! -f "$RUNNER_TEMP/ios-build.log" ]; then
             echo "::error::iOS build failed before creating a build log"
           fi
+          exit 0
