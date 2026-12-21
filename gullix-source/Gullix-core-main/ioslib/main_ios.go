@@ -18,9 +18,9 @@ import (
 )
 
 var (
-	libMu          sync.Mutex
-	libRuntime     *corelib.Runtime
-	libRuntimeDir  string
+	libMu         sync.Mutex
+	libRuntime    *corelib.Runtime
+	libRuntimeDir string
 )
 
 func jsonResult(value any) *C.char {
@@ -69,11 +69,11 @@ func gullix_core_start(dataDirC *C.char, deviceNameC *C.char) *C.char {
 	}
 	if libRuntime == nil {
 		libRuntime = corelib.New(corelib.Options{
-			DataDir:        dataDir,
-			DeviceName:     deviceName,
-			InitIfMissing:  true,
-			EnableTun:      true,
-			DebugLog:       false,
+			DataDir:          dataDir,
+			DeviceName:       deviceName,
+			InitIfMissing:    true,
+			EnableTun:        true,
+			DebugLog:         false,
 			DiagnosticEvents: false,
 		})
 		libRuntimeDir = dataDir
