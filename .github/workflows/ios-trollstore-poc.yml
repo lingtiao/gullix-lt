@@ -190,26 +190,28 @@ jobs:
         shell: bash
         run: |
           # GitHub's default bash invocation uses -e -o pipefail. Keep this
-          # diagnostic step successful even when a grep finds no match.
+          # diagnostic step successful even when a grep finds no match, and cap
+          # annotations to 10 because GitHub drops annotations beyond that.
           set +e
-          for log in "$RUNNER_TEMP/go-ios-build.log" "$RUNNER_TEMP/ios-build.log"; do
-            [ -f "$log" ] || continue
-            echo "--- $log tail ---"
-            tail -120 "$log"
-            matches=$(grep -inE "error|failed|fatal|not found|no such file|cannot|unable|warning:|undefined symbol|ld:" "$log" | tail -80)
-            if [ -n "$matches" ]; then
-              printf '%s\n' "$matches" | while IFS= read -r line; do
-                line=${line//'%'/'%25'}
-                echo "::error::${line}"
-              done
-            else
-              tail -40 "$log" | while IFS= read -r line; do
-                line=${line//'%'/'%25'}
-                echo "::error::${line}"
-              done
-            fi
-          done
-          if [ ! -f "$RUNNER_TEMP/go-ios-build.log" ] && [ ! -f "$RUNNER_TEMP/ios-build.log" ]; then
-            echo "::error::iOS build failed before creating a build log"
+          log=""
+          if [ -f "$RUNNER_TEMP/ios-build.log" ]; then
+            log="$RUNNER_TEMP/ios-build.log"
+          elif [ -f "$RUNNER_TEMP/go-ios-build.log" ]; then
+            log="$RUNNER_TEMP/go-ios-build.log"
           fi
+          if [ -z "$log" ]; then
+            echo "::error::iOS build failed before creating a build log"
+            exit 0
+          fi
+          echo "--- $log tail ---"
+          tail -160 "$log"
+          matches=$(grep -inE "error|failed|fatal|not found|no such file|cannot|unable|undefined symbol|ld:|swift compiler error|clang:" "$log" | tail -10)
+          if [ -z "$matches" ]; then
+            matches=$(tail -10 "$log")
+          fi
+          printf '%s\n' "$matches" | while IFS= read -r line; do
+            line=${line//'%'/'%25'}
+            echo "::error::${line}"
+          done
+          echo "--- end failure details ---"
           exit 0
