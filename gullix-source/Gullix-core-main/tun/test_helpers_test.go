@@ -1,6 +1,9 @@
 package tun
 
-import "net/netip"
+import (
+	"net/netip"
+	"testing"
+)
 
 func mustPrefix(t *testing.T, value string) netip.Prefix {
 	t.Helper()

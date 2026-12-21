@@ -15,7 +15,7 @@ def abort_with(message)
   exit 1
 end
 
-%w[TunnelProvider.swift Info.plist GullixTunnel.entitlements].each do |name|
+%w[TunnelProvider.swift GullixCore.swift GullixPacketBridge.swift Info.plist GullixTunnel.entitlements GullixTunnel-Bridging-Header.h libGullixCore.a libGullixCore.h].each do |name|
   abort_with("missing #{File.join(TUNNEL_DIR, name)}") unless File.file?(File.join(TUNNEL_DIR, name))
 end
 abort_with("missing #{File.join(RUNNER_DIR, 'Runner.entitlements')}") unless File.file?(File.join(RUNNER_DIR, 'Runner.entitlements'))
@@ -34,16 +34,22 @@ abort_with('Runner target not found') unless runner
 # iOS 15.0 deployment target; keep the extension aligned.
 target = project.new_target(:app_extension, 'GullixTunnel', :ios, '15.0')
 
-# Source group/file reference (path relative to ios/).
+# Source group/file references (path relative to ios/).
 group = project.main_group.find_subpath('GullixTunnel', true)
 group.name = 'GullixTunnel'
 group.path = 'GullixTunnel'
 group.source_tree = '<group>'
-source_ref = group.new_file('TunnelProvider.swift')
-target.add_file_references([source_ref])
-# Show Info.plist and entitlements in Xcode without adding them to Sources.
+source_refs = %w[TunnelProvider.swift GullixCore.swift GullixPacketBridge.swift].map do |name|
+  group.new_file(name)
+end
+target.add_file_references(source_refs)
+# Show Info.plist, entitlements, bridging header and generated Go files in Xcode
+# without adding them to Sources. The Go archive is linked through OTHER_LDFLAGS.
 group.new_file('Info.plist')
 group.new_file('GullixTunnel.entitlements')
+group.new_file('GullixTunnel-Bridging-Header.h')
+group.new_file('libGullixCore.h')
+group.new_file('libGullixCore.a')
 
 # Runner entitlements file reference.
 runner_group = project.main_group.find_subpath('Runner', false)
@@ -93,6 +99,15 @@ target.build_configurations.each do |config|
   settings['SKIP_INSTALL'] = 'YES'
   settings['APPLICATION_EXTENSION_API_ONLY'] = 'YES'
   settings['CODE_SIGN_ENTITLEMENTS'] = 'GullixTunnel/GullixTunnel.entitlements'
+  settings['SWIFT_OBJC_BRIDGING_HEADER'] = 'GullixTunnel/GullixTunnel-Bridging-Header.h'
+  settings['HEADER_SEARCH_PATHS'] = [
+    '$(inherited)',
+    '$(SRCROOT)/GullixTunnel',
+  ]
+  settings['OTHER_LDFLAGS'] = [
+    '$(inherited)',
+    '$(SRCROOT)/GullixTunnel/libGullixCore.a',
+  ]
   settings['PRODUCT_NAME'] = '$(TARGET_NAME)'
   settings['DEFINES_MODULE'] = 'YES'
   settings['LD_RUNPATH_SEARCH_PATHS'] = [

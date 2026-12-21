@@ -120,6 +120,16 @@ private enum EntitlementReader {
       handleStop(result)
     case "ping":
       handlePing(result)
+    case "coreStatus":
+      handleProviderCommand("coreStatus", timeout: 10, result: result)
+    case "coreStart":
+      handleProviderCommand("coreStart", timeout: 20, result: result)
+    case "coreStop":
+      handleProviderCommand("coreStop", timeout: 20, result: result)
+    case "routeTest":
+      handleProviderCommand("routeTest", timeout: 10, result: result)
+    case "bridgeTest":
+      handleProviderCommand("bridgeTest", timeout: 10, result: result)
     case "version":
       handleVersion(result)
     default:
@@ -257,6 +267,128 @@ private enum EntitlementReader {
           "status": self?.statusString(manager.connection.status) ?? "invalid",
           "hasManager": true,
         ])
+      }
+    }
+  }
+
+  private func handleProviderCommand(
+    _ command: String,
+    timeout: TimeInterval,
+    result: @escaping FlutterResult
+  ) {
+    let message = Data(command.utf8)
+    loadManager { [weak self] manager, error in
+      DispatchQueue.main.async {
+        guard let self = self else { return }
+        if let error = error {
+          result(FlutterError(
+            code: "PROVIDER_LOAD_FAILED",
+            message: error.localizedDescription,
+            details: ["command": command]
+          ))
+          return
+        }
+        guard let manager = manager else {
+          result(FlutterError(
+            code: "PROVIDER_NO_VPN",
+            message: "VPN 配置不存在，请先点击“启动 Tunnel”。",
+            details: ["command": command]
+          ))
+          return
+        }
+        guard let session = manager.connection as? NETunnelProviderSession else {
+          result(FlutterError(
+            code: "PROVIDER_NO_SESSION",
+            message: "当前 VPN 连接不是 Packet Tunnel 会话。",
+            details: ["command": command]
+          ))
+          return
+        }
+        let status = self.statusString(manager.connection.status)
+        let startedAt = Date()
+        let appEntitlements = self.currentEntitlements()
+        var finished = false
+        func finish(_ payload: [String: Any]) {
+          guard !finished else { return }
+          finished = true
+          result(payload)
+        }
+        NSLog(
+          "GULLIX_POC_APP_COMMAND_ENTER command=%@ status=%@ mainThread=%d revision=%@",
+          command,
+          status,
+          Int32(Thread.isMainThread ? 1 : 0),
+          self.pocRevision
+        )
+        do {
+          try session.sendProviderMessage(message) { response in
+            DispatchQueue.main.async {
+              let decoded = response.flatMap { String(data: $0, encoding: .utf8) }
+              let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
+              var payload: [String: Any] = [
+                "command": command,
+                "status": status,
+                "response": decoded ?? "",
+                "responseIsNil": response == nil,
+                "responseBytes": response?.count ?? 0,
+                "responseUTF8Valid": decoded != nil,
+                "providerBundleIdentifier": self.providerBundleIdentifier,
+                "pocRevision": self.pocRevision,
+                "elapsedMs": elapsedMs,
+                "appEntitlements": appEntitlements,
+              ]
+              if let response = response,
+                 let object = try? JSONSerialization.jsonObject(with: response) {
+                payload["responseJSON"] = object
+              }
+              NSLog(
+                "GULLIX_POC_APP_COMMAND_RESPONSE command=%@ isNil=%d bytes=%d utf8=%d elapsedMs=%d",
+                command,
+                Int32(response == nil ? 1 : 0),
+                Int32(response?.count ?? 0),
+                Int32(decoded != nil ? 1 : 0),
+                Int32(elapsedMs)
+              )
+              finish(payload)
+            }
+          }
+        } catch {
+          finished = true
+          NSLog(
+            "GULLIX_POC_APP_COMMAND_SEND_FAILED command=%@ error=%@",
+            command,
+            error.localizedDescription
+          )
+          result(FlutterError(
+            code: "PROVIDER_SEND_FAILED",
+            message: error.localizedDescription,
+            details: ["command": command]
+          ))
+          return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
+          guard !finished else { return }
+          finished = true
+          let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
+          NSLog(
+            "GULLIX_POC_APP_COMMAND_TIMEOUT command=%@ elapsedMs=%d",
+            command,
+            Int32(elapsedMs)
+          )
+          result([
+            "command": command,
+            "status": status,
+            "response": "",
+            "responseIsNil": true,
+            "responseBytes": 0,
+            "responseUTF8Valid": false,
+            "responseTimedOut": true,
+            "providerBundleIdentifier": self.providerBundleIdentifier,
+            "pocRevision": self.pocRevision,
+            "elapsedMs": elapsedMs,
+            "appEntitlements": appEntitlements,
+          ])
+        }
       }
     }
   }

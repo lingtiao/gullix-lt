@@ -92,6 +92,7 @@ func gullix_core_stop() *C.char {
 		return jsonResult(map[string]any{"ok": true, "status": corelib.New(corelib.Options{}).Status()})
 	}
 	libRuntime.Stop()
+	tun.ClearVirtualRoutes()
 	return jsonResult(map[string]any{"ok": true, "status": libRuntime.Status()})
 }
 

@@ -98,8 +98,12 @@ class _IosPocPageState extends State<IosPocPage> {
                       Text('Gullix iOS TrollStore PoC', style: theme.textTheme.titleLarge),
                       const SizedBox(height: 8),
                       const Text(
-                        'PoC 仅验证 TrollStore 安装、VPN 授权、Extension 启动与消息通信；'
-                        '尚未嵌入 Go 核心/TUN/路由，不会转发任何流量。',
+                        'PoC 用于验证 TrollStore 安装、VPN 授权、Extension 启动与消息通信。'
+                        'Phase 1 已链接 Go 核心库，但仅验证核心启停、TUN 包桥与路由诊断，不转发业务流量。',
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        '启动 Tunnel 会同时启动嵌入式核心；Core 状态/启停、路由与包桥诊断通过 sendProviderMessage 查询。',
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -134,6 +138,31 @@ class _IosPocPageState extends State<IosPocPage> {
               TextButton(
                 onPressed: _busy ? null : () => _invoke('version'),
                 child: const Text('查询 PoC 版本'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: _busy ? null : () => _invoke('coreStatus'),
+                child: const Text('Core 状态'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: _busy ? null : () => _invoke('coreStart'),
+                child: const Text('启动 Core（需 Tunnel 已连接）'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: _busy ? null : () => _invoke('coreStop'),
+                child: const Text('停止 Core'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: _busy ? null : () => _invoke('routeTest'),
+                child: const Text('Route 诊断'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: _busy ? null : () => _invoke('bridgeTest'),
+                child: const Text('包桥诊断'),
               ),
               const SizedBox(height: 16),
               Text('返回结果 / 错误', style: theme.textTheme.titleMedium),

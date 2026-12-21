@@ -26,6 +26,34 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install Go 1.27
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: gullix-source/Gullix-core-main/go.mod
+          cache-dependency-path: gullix-source/Gullix-core-main/go.sum
+
+      - name: Build iOS Go core archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd gullix-source/Gullix-core-main
+          export GOOS=ios GOARCH=arm64 CGO_ENABLED=1
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          CC=$(xcrun --sdk iphoneos -f clang)
+          export CC
+          export CGO_CFLAGS="-isysroot $SDK -arch arm64 -miphoneos-version-min=15.0"
+          export CGO_LDFLAGS="-isysroot $SDK -arch arm64 -miphoneos-version-min=15.0"
+          OUT=../../gullix-windows/ios/GullixTunnel
+          mkdir -p "$OUT"
+          rm -f "$OUT/libGullixCore.a" "$OUT/libGullixCore.h"
+          go build -buildmode=c-archive -trimpath -o "$OUT/libGullixCore.a" ./ioslib 2>&1 \
+            | tee "$RUNNER_TEMP/go-ios-build.log"
+          test -f "$OUT/libGullixCore.a"
+          test -f "$OUT/libGullixCore.h"
+          grep -q 'gullix_core_start' "$OUT/libGullixCore.h"
+          nm -gU "$OUT/libGullixCore.a" | grep -q 'gullix_core_start'
+          ls -lh "$OUT/libGullixCore.a" "$OUT/libGullixCore.h"
+
       - name: Install Flutter 3.47.6
         shell: bash
         run: |
@@ -116,6 +144,13 @@ jobs:
           echo "Extension executable: $ext_exec"
           echo "Entitlements verified: packet-tunnel-provider, application-identifier=$app_application_id/$ext_application_id, team-identifier=$POC_TEAM_ID"
 
+          # Phase 1: verify the embedded Go core and the Phase 0 markers survived
+          # linking, signing, and packaging.
+          strings "$EXT/$ext_exec" | grep -q "ios-corelib-phase1-1"
+          strings "$EXT/$ext_exec" | grep -q "entitlements-fix-1"
+          strings "$APP/Runner" | grep -q "entitlements-fix-1"
+          echo "Embedded Go core marker verified: ios-corelib-phase1-1"
+
           rm -rf build/ios/ipa-poc
           mkdir -p build/ios/ipa-poc/Payload
           cp -R "$APP" build/ios/ipa-poc/Payload/
@@ -154,14 +189,16 @@ jobs:
         if: failure()
         shell: bash
         run: |
-          log="$RUNNER_TEMP/ios-build.log"
-          if [ -f "$log" ]; then
-            echo "--- iOS build log tail ---"
-            tail -120 "$log"
-            grep -inE "error|failed|fatal|not found|no such file|cannot|unable|warning: " "$log" | tail -40 | while IFS= read -r line; do
-              line=${line//'%'/'%25'}
-              echo "::error::${line}"
-            done
-          else
+          for log in "$RUNNER_TEMP/go-ios-build.log" "$RUNNER_TEMP/ios-build.log"; do
+            if [ -f "$log" ]; then
+              echo "--- $log tail ---"
+              tail -120 "$log"
+              grep -inE "error|failed|fatal|not found|no such file|cannot|unable|warning: " "$log" | tail -40 | while IFS= read -r line; do
+                line=${line//'%'/'%25'}
+                echo "::error::${line}"
+              done
+            fi
+          done
+          if [ ! -f "$RUNNER_TEMP/go-ios-build.log" ] && [ ! -f "$RUNNER_TEMP/ios-build.log" ]; then
             echo "::error::iOS build failed before creating a build log"
           fi

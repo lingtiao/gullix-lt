@@ -16,8 +16,9 @@ const (
 	IOSVirtualRouteBase = "10.240.0.0/24"
 	// IOSTunnelLocalIP is the local address assigned to the iOS utun-equivalent.
 	// Peer traffic is rewritten between this address and each peer's negotiated
-	// virtual address.
-	IOSTunnelLocalIP = "10.240.255.254"
+	// virtual address. It sits inside the base /24 so the interface's connected
+	// route matches the required virtual route.
+	IOSTunnelLocalIP = "10.240.0.254"
 )
 
 var forbiddenIncludedPrefixes = []netip.Prefix{
@@ -175,4 +176,13 @@ func VirtualRouteFor(ip net.IP) (ManagedRoute, bool) {
 		}
 	}
 	return best, bestBits >= 0
+}
+
+// ClearVirtualRoutes removes all virtual managed routes. The embedded iOS core
+// calls it after stopping so the next extension route refresh returns only the
+// base virtual route.
+func ClearVirtualRoutes() {
+	virtualRoutes.mu.Lock()
+	virtualRoutes.entries = make(map[string]virtualRouteEntry)
+	virtualRoutes.mu.Unlock()
 }

@@ -23,6 +23,9 @@ gullix-windows/runtime/gullix-core
 gullix-windows/runtime/gullix-init
 gullix-windows/runtime/gullix-*-amd64
 gullix-windows/runtime/gullix-*-arm64
+# Generated Go iOS c-archive, rebuilt by the iOS workflow before Xcode runs
+gullix-windows/ios/GullixTunnel/libGullixCore.a
+gullix-windows/ios/GullixTunnel/libGullixCore.h
 coverage.*
 # Runtime identities, databases, credentials and messages
 **/data/
