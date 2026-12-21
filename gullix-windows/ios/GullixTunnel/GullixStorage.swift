@@ -52,26 +52,22 @@ enum GullixStorage {
         let legacyIni = legacyConfig.appendingPathComponent("core.ini")
         if !fm.fileExists(atPath: sharedIni.path) &&
             fm.fileExists(atPath: legacyIni.path) {
-          if fm.fileExists(atPath: sharedConfig.path) {
-            // A shared config directory without an identity may contain
-            // unrelated files. Never merge over it; preserve the old identity
-            // and let the app discover the extension's real location via IPC.
-            note = "shared config exists without core.ini; using legacy data directory"
-            try fm.createDirectory(
-              at: legacy, withIntermediateDirectories: true,
-              attributes: [.posixPermissions: 0o700])
-            try fm.createDirectory(
-              at: legacy.appendingPathComponent("logs", isDirectory: true),
-              withIntermediateDirectories: true,
-              attributes: [.posixPermissions: 0o700])
-            return Prepared(
-              url: legacy, shared: false, migrated: false, note: note)
-          }
           do {
             try fm.createDirectory(
               at: shared, withIntermediateDirectories: true,
               attributes: [.posixPermissions: 0o700])
-            try fm.copyItem(at: legacyConfig, to: sharedConfig)
+            try fm.createDirectory(
+              at: sharedConfig, withIntermediateDirectories: true,
+              attributes: [.posixPermissions: 0o700])
+            // The app may already have written a non-identity setting (for
+            // example auto-connect-same-account) into the group container.
+            // Merge the legacy identity/config without overwriting existing
+            // group files; core.ini is copied last as the migration commit.
+            try mergeMissingConfig(from: legacyConfig, to: sharedConfig, fm: fm)
+            try? fm.setAttributes(
+              [.posixPermissions: 0o700], ofItemAtPath: shared.path)
+            try? fm.setAttributes(
+              [.posixPermissions: 0o700], ofItemAtPath: sharedConfig.path)
             migrated = true
           } catch {
             note = "legacy identity migration failed: \(error.localizedDescription)"
@@ -136,5 +132,49 @@ enum GullixStorage {
       withIntermediateDirectories: true,
       attributes: [.posixPermissions: 0o700])
     return Prepared(url: legacy, shared: false, migrated: false, note: note)
+  }
+
+  /// Copies entries missing from the shared config. Existing shared files win;
+  /// core.ini is copied last so an interrupted merge never appears complete.
+  private static func mergeMissingConfig(
+    from source: URL,
+    to destination: URL,
+    fm: FileManager
+  ) throws {
+    let items = try fm.contentsOfDirectory(
+      at: source, includingPropertiesForKeys: nil, options: [])
+    for item in items where item.lastPathComponent != "core.ini" {
+      try copyMissing(
+        item, to: destination.appendingPathComponent(item.lastPathComponent), fm: fm)
+    }
+    let coreIni = source.appendingPathComponent("core.ini")
+    if fm.fileExists(atPath: coreIni.path) {
+      try copyMissing(
+        coreIni, to: destination.appendingPathComponent("core.ini"), fm: fm)
+    }
+  }
+
+  private static func copyMissing(
+    _ source: URL,
+    to destination: URL,
+    fm: FileManager
+  ) throws {
+    var destinationIsDir: ObjCBool = false
+    if fm.fileExists(atPath: destination.path, isDirectory: &destinationIsDir) {
+      var sourceIsDir: ObjCBool = false
+      if destinationIsDir.boolValue &&
+          fm.fileExists(atPath: source.path, isDirectory: &sourceIsDir) &&
+          sourceIsDir.boolValue {
+        let items = try fm.contentsOfDirectory(
+          at: source, includingPropertiesForKeys: nil, options: [])
+        for item in items {
+          try copyMissing(
+            item, to: destination.appendingPathComponent(item.lastPathComponent),
+            fm: fm)
+        }
+      }
+      return
+    }
+    try fm.copyItem(at: source, to: destination)
   }
 }
