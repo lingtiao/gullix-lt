@@ -39,7 +39,7 @@ jobs:
       - name: Select the TUI source
         id: tag
         env:
-          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.source_tag }}
+          RELEASE_TAG: ${{ inputs.source_tag || (github.event_name == 'push' && github.ref_name) || '' }}
           SOURCE_REVISION: ${{ inputs.source_revision }}
         run: |
           if [[ -n "$RELEASE_TAG" && ! "$RELEASE_TAG" =~ ^v[0-9]{1,5}\.[0-9]{1,5}(\.[0-9]{1,5})?$ ]]; then
