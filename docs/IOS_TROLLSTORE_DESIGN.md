@@ -79,8 +79,14 @@ Packet Tunnel Extension：GullixTunnel.appex（NEPacketTunnelProvider）
   - `opts`：数据目录、配置文件路径、gRPC 地址、可控日志输出、TUN 回调/fd、生命周期通知；
   - 不再在库模式下调用 `os.Exit`、信号注册、stdout `GULLIX_CORE_READY`；由 Swift 调用方控制生命周期与日志。
 - 原根 `main.go` 改为薄封装（桌面/Android 继续使用 `cmd/gullix-core` 或原入口），保证现有测试与构建不变。
-- 使用 `GOOS=ios GOARCH=arm64 CGO_ENABLED=1` 在 macOS runner + Xcode 工具链下构建 `c-archive` / XCFramework；先在 Xcode 工程中链接并导出启动/停止 C 函数。
+- 使用 `GOOS=ios GOARCH=arm64 CGO_ENABLED=1` 在 macOS runner + Xcode 工具链下构建 `c-archive`（当前实现为 `libGullixCore.a` + `libGullixCore.h`；XCFramework 可在后续需要多架构/多平台复用时再包装）；在 Xcode 工程中链接并导出启动/停止/诊断 C 函数。
 - 现有包基本可复用：`engine`、`jetty_nat`、`load`、`tun`、`account`；必须新增 iOS 构建 tag 文件，避免编译 macOS utun/helper 与 `os/exec` 路径。
+- Phase 1 实现（`corelib`）：
+  - `corelib.Runtime` 提供 `Start/Stop/Status/Done`；`Options{DataDir, DeviceName, InitIfMissing, DebugLog, DiagnosticEvents, EnableTun}`；
+  - `Start` 负责切换数据目录、创建日志目录、可选创建身份（`desktopinit.Create`，已有配置绝不覆盖）、调用 `load.LoadWithOptions`；不注册进程信号、不调用 `os.Exit`、不输出 `GULLIX_CORE_READY`；
+  - 桌面 `main.go` 使用同一 `corelib.Runtime`，仍保留信号、`GULLIX_CORE_READY`、stdin EOF、`--no-pause` 与 `--clock-not-before`；
+  - `engine.ShutdownEngine` 停止事件发布者并清空 `CoreManager`，支持同一进程内 Stop/Start 重启；
+  - 状态 JSON 只含版本、数据目录、gRPC 地址、监听端口、TUN/路由/桥接计数与错误，不含私钥或 PassKey。
 
 ### 3.3 iOS TUN 数据面
 
@@ -89,6 +95,12 @@ Packet Tunnel Extension：GullixTunnel.appex（NEPacketTunnelProvider）
   - Swift `PacketBridge` 从 `packetFlow.readPackets` 取原始 IPv4 包写入对端 fd；从 fd 读出 Go 写出的包交给 `packetFlow.writePackets`；
   - 不使用 macOS utun 的 4 字节地址族头；需验证 packetFlow 的包边界与 MTU（建议 PoC 只处理 IPv4，MTU 默认 1500，保留 IPv6 禁用来避免误路由）。
 - `tun.OpenTun` 在 iOS 上改为返回此 `iosTunDevice`；`tun.Ready()` 与权限检查改为查询 Extension/VPN 状态。
+- Phase 1 实际实现：
+  - Extension 进程内只有一个 `AF_UNIX`/`SOCK_DGRAM` socketpair；Go 侧为每个协商 peer 创建虚拟 `tun.Device`（类似 Android 单 VPN fd 模型），通过共享 socketpair 复用 `packetFlow`；
+  - OS→Go：源地址为本机虚拟地址 `10.240.0.254`，按目的 IP 匹配 peer 远端虚拟 IP 或已安装的共享 LAN 路由，改写源地址为该 peer 的本地虚拟 IP；
+  - Go→OS：目的地址为该 peer 本地虚拟 IP 时改写为 `10.240.0.254` 后写入 socketpair；
+  - 仅处理 IPv4；Swift 侧使用 `SO_NOSIGPIPE` 和 `MSG_DONTWAIT`，Go 侧使用 64 KiB 包缓冲；不写 `/etc/hosts`，`HostAliases = false`；
+  - `GullixPacketBridge` 计数（packetFlow 收/发、socketpair 收/发、丢弃、probe echo）通过 `bridgeStatus`/`bridgeTest` 返回。
 - `HostManager`：iOS 不允许写 `/etc/hosts`，`AddHost/RemoveHost` 在 iOS 上做空操作；UI/日志不要依赖主机名别名，直接使用虚拟 IP 或节点名。
 
 ### 3.4 路由与 `NEPacketTunnelNetworkSettings`
@@ -109,6 +121,12 @@ iOS 不能执行 `ip route`，也不能读取完整系统路由表；需要单�
   - 冲突检测只能覆盖：保留/默认/自网段、其他 peer 已管理路由、includedRoutes 内部重叠；无法检测与 iOS 本机其他网络的冲突，需在 UI 状态中明确说明；
   - `auto_route=false` 时移除共享 LAN 的 includedRoutes（仅保留虚拟网段或按产品规则处理）；手动编辑路由在 iOS 上无系统命令入口，可先不提供或由 UI 管理虚拟 includedRoutes。
 - 关闭 TUN / 停止 VPN：Extension 停止、释放 packetFlow/socketpair、核心 Stop；下次启动重新评估路由。
+- Phase 1 实际实现：
+  - `NEIPv4Settings` 地址为 `10.240.0.254`，子网掩码 `255.255.255.0`；
+  - Extension 启动时先设置 `10.240.0.0/24` 的基础路由；核心启动后每 2 秒轮询 `gullix_core_tun_config_json()`，仅在 `includedRoutes` 变化时重新调用 `setTunnelNetworkSettings`；
+  - `tun/managed_routes_ios.go` 用内存虚拟路由集合实现 `AddPeerRoute/DeletePeerRoute/ListRouteNetworks/ListInterfaceNetworks`，`virtual_routes.go` 提供 `IncludedRoutesFor` 纯函数与 `auto_route` 相关的字段；
+  - 初始/刷新都强制包含 `10.240.0.0/24`，拒绝 `/0`、保留网段和 `10.240.0.0/16` 重叠项；路由状态包含 `routeBackend/routeConflictScope/routeLimitation`；
+  - 已知限制：核心 TUN 地址池是 `10.240.0.0/16`，而 iOS `includedRoutes` 目前只覆盖 `10.240.0.0/24`；多 peer 被分配到该 `/24` 之外的子网时不可达，需在 Phase 2 评估改为 `/16` 或按 peer 动态 includedRoutes。
 
 ### 3.5 App ↔ Extension 与管控面
 
@@ -122,9 +140,18 @@ iOS 不能执行 `ip route`，也不能读取完整系统路由表；需要单�
   3. **`sendProviderMessage`**：用于启动/停止/状态/Ping 等少量控制，不承载全部 gRPC 方法。
 - 状态显示：App 使用 `NETunnelProviderManager.connection.status` + 核心返回的 TUN/路由状态；VPN 未授权、Extension 未启动、旧版本核心等错误需明确提示。
 
+### 3.5.1 Phase 1 管控命令
+
+- App `gullix/ios_poc` 新增：`coreStatus`、`coreStart`、`coreStop`、`routeTest`、`bridgeTest`；Ping 仍保持 Phase 0 返回格式。
+- Extension `handleAppMessage` 识别：`coreStatus`、`coreStart`、`coreStop`、`routeTest`、`bridgeTest`、`bridgeStatus`；其余消息按原 Ping 逻辑处理。
+- Extension `startTunnel` 自动启动嵌入式核心；核心启动失败不会让 VPN 连接失败，错误通过 `coreStatus` 返回，便于真机诊断。
+- Extension `stopTunnel` 按顺序停止核心、分离 Go 侧 packet bridge、关闭 Swift 侧 socketpair，并清理虚拟路由。
+- C API（`ioslib`）导出：`gullix_core_start/stop/status_json/tun_config_json/attach_tun/detach_tun/bridge_magic/bridge_status_json/bridge_probe/free`；所有返回字符串由 Swift 调用 `gullix_core_free` 释放。
+- Loopback gRPC App→Extension 仍作为 Phase 2 候选；Phase 1 只通过 `coreStatus` 报告 gRPC 地址与监听结果，不做 Dart gRPC 客户端探测。
+
 ### 3.6 身份、配置与数据
 
-- 数据目录：使用 App Group 共享容器（如 `Library/Application Support/Gullix`），存放 `config/core.ini`、`peer-permissions.json`、`gateway-settings.json`、缓存与日志。
+- 数据目录：Phase 1 暂用 Extension 自己的 Application Support 目录（`Application Support/Gullix`，由 Swift 创建后传入 Go；Go 以 `os.Chdir` 进入该目录并自动初始化核心配置/身份，已有身份不覆盖）；App Group 共享容器、Keychain 包装与 App/Extension 共享配置留到 Phase 2。
 - 私钥保护：核心身份私钥文件使用 iOS Data Protection（至少 `NSFileProtectionCompleteUnlessOpen` 或 Keychain 包装；PoC 阶段先验证 App Group 权限）。
 - 不修改系统 `/etc/hosts`、不请求系统级 root 文件；TUN 设置由 Extension 管理。
 - 账户激活/HTTPS、灯塔发现与现有账户服务 URL 逻辑复用 Go 核心；网络权限与 ATS 配置按 iOS 要求声明（随 PoC 验证）。
@@ -162,13 +189,13 @@ iOS 不能执行 `ip route`，也不能读取完整系统路由表；需要单�
 | 阶段 | 内容 | 交付/验收 |
 | --- | --- | --- |
 | Phase 0：TrollStore PoC 壳 | Flutter iOS Runner + 最小 `GullixTunnel` Extension + `NETunnelProviderManager` 启停 + `sendProviderMessage` Ping + 无签名 IPA 打包上传 | 用户用 TrollStore 真机安装成功；能弹出 VPN 权限；Extension 启动并 Ping 通；确认 NetworkExtension entitlement 在设备上可用/或明确失败原因 |
-| Phase 1：Go 核心库化与 iOS 适配 | 抽取 `corelib`、删除库模式 `os.Exit`/信号依赖、新增 `tun/platform_ios.go`、`routeOps(ios)`、构建 XCFramework、单元/交叉编译回归 | Go 全部既有测试通过；macOS runner 产出可链接 XCFramework；基础 QUIC/gRPC 在 Extension 内启动；socketpair 收发测试包 |
+| Phase 1：Go 核心库化与 iOS 适配 | 抽取 `corelib`、删除库模式 `os.Exit`/信号依赖、新增 `tun/platform_ios.go`、`routeOps(ios)`、构建 c-archive、单元/交叉编译回归 | Go 全部既有测试通过；macOS runner 产出可链接 `libGullixCore.a`+`libGullixCore.h`；基础 QUIC/gRPC 在 Extension 内启动；socketpair 收发与路由映射测试 |
 | Phase 2：Flutter App 集成 | iOS Native 插件、`NativeGateway` iOS 分支、App Group/身份/配置、VPN 授权与状态 UI、auto_route/权限页面复用 | 真机 App 可启动核心、创建/导入身份、连接另一节点；TUN 开启后可 ping 虚拟 IP/共享 LAN；关闭/重连清理路由 |
 | Phase 3：稳定性与发布 | 后台存活、网络切换、路由更新、旧核心/错误提示、TrollStore IPA 发布到 GitHub Release、文档/手工验收指南 | 真机 E2E（iPhone↔Linux/Windows/OpenWrt 节点）通过；异常退出/重连可恢复；无默认路由/WAN 泄漏；记录已知限制 |
 
 ## 6. 风险与待确认项
 
-1. **TrollStore + NetworkExtension**：TrollStore 安装无签名 IPA 时，带 `packet-tunnel-provider` entitlement 的 appex 是否被 `nesessionmanager` 接受；如不接受，需方案 B 或越狱插件/LaunchDaemon 方案。
+1. **TrollStore + NetworkExtension**：Phase 0 已在 iPhone 15,3 / iOS 16.6.1 / TrollStore 2 验证安装、VPN 启动、`application-identifier`/team entitlement 与 `sendProviderMessage` Ping；Phase 1 重新安装新 IPA 后需复验并检查 Extension 内 Go 核心/包桥/路由状态。
 2. **App↔Extension 通信**：loopback gRPC 在 iOS Extension/容器 App 间的可用性与端口冲突；不支持时需 App Group UDS 或原生代理。
 3. **后台与生命周期**：Extension 在锁屏/切后台时的存活、QUIC 长连接、iOS 对 VPN 扩展内存/CPU 限制；纯核心常驻（未真正建立 TUN）是否需要系统允许。
 4. **包桥接**：`packetFlow` 原始 IP 包与 Go `tun.Device` 的包边界、MTU、IPv6 处理；socketpair 缓冲与丢包行为。
@@ -178,7 +205,7 @@ iOS 不能执行 `ip route`，也不能读取完整系统路由表；需要单�
 
 ## 7. 下一步
 
-先执行 **Phase 0**：产出最小 TrollStore PoC 无签名 IPA（仅验证安装/NetworkExtension 权限/Extension 启动与通信），在用户 iPhone 上验证通过后，再进入 Phase 1 的核心库化与 TUN 数据面实现。
+先执行 **Phase 1**：已完成 corelib 抽取、iOS packet bridge/虚拟路由与 c-archive 构建链路；在用户真机复验新 IPA（核心启停、Ping、routeTest、bridgeTest）通过后，再进入 Phase 2 的 Flutter `NativeGateway`、App Group/身份共享、完整 gRPC 控制面和多 peer/共享 LAN 实网验证。
 
 需要用户提供/确认：
 - 设备 iOS 具体版本与越狱类型（Dopamine / palera1n rootless/rootful / 其他）及 TrollStore 版本；
