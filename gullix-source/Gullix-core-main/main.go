@@ -18,11 +18,9 @@
 package main
 
 import (
-	"context"
-	JettyNat "core/jetty_nat"
+	"core/corelib"
 	"core/load"
 	"core/logger"
-	"core/tun"
 	"core/version"
 	"errors"
 	"flag"
@@ -30,7 +28,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"runtime/debug"
 	"syscall"
 	"time"
 )
@@ -62,9 +59,7 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	logger.InitLogger("logs/core.log", !*managed && !diagnosticEvents, diagnosticEvents)
-	logger.Sugar.Infof("核心启动: %s", version.Full())
-	startupCode, err := run(*managed, *clockNotBefore)
+	startupCode, err := run(*managed, *clockNotBefore, diagnosticEvents)
 	if err != nil {
 		if diagnosticEvents {
 			if startupCode != "" {
@@ -83,71 +78,52 @@ func main() {
 	logger.Sync()
 }
 
-func run(managed bool, clockNotBefore int64) (startupCode string, err error) {
+func run(managed bool, clockNotBefore int64, diagnosticEvents bool) (startupCode string, err error) {
 	startupCode = "internal"
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("核心引擎发生致命崩溃 (Panic): %v", r)
-			logger.Sugar.Errorw("核心引擎发生致命崩溃", "error", err, "panic_stack", string(debug.Stack()))
-		} else if err != nil {
-			logger.Sugar.Errorw("核心启动或运行失败", "error", err)
-		}
-		if m := JettyNat.GetManager(); m != nil {
-			m.Cancel()
-			m.CloseQUICTransport()
-		}
-		logger.Sugar.Info("核心引擎已停止")
-	}()
-
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigCh)
 	if !waitForClock(clockNotBefore, sigCh) {
 		return "", nil
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 
-	wg, err := load.Load(ctx, cancel)
+	wd, err := os.Getwd()
 	if err != nil {
+		return startupCode, err
+	}
+	runtime := corelib.New(corelib.Options{
+		DataDir:          wd,
+		DebugLog:         !managed && !diagnosticEvents,
+		DiagnosticEvents: diagnosticEvents,
+	})
+	if err := runtime.Start(); err != nil {
 		var startupErr *load.StartupError
 		if errors.As(err, &startupErr) {
 			return string(startupErr.Stage), err
 		}
 		return startupCode, err
 	}
-	if err := tun.StartPlatform(ctx); err != nil {
-		cancel()
-		wg.Wait()
-		return "tun", err
-	}
+	defer runtime.Stop()
 
 	if managed {
 		// The terminal owns the write end of stdin. EOF also covers abrupt parent exit.
 		go func() {
 			_, _ = io.Copy(io.Discard, os.Stdin)
-			cancel()
+			runtime.Stop()
 		}()
 		if _, err := fmt.Fprintln(os.Stdout, "GULLIX_CORE_READY"); err != nil {
-			cancel()
-			wg.Wait()
+			runtime.Stop()
 			return startupCode, err
 		}
 	}
 	startupCode = ""
 	select {
 	case <-sigCh:
-	case <-ctx.Done():
+	case <-runtime.Done():
 	}
 
 	logger.Sugar.Infof("正在关闭...")
-	cancel()
-	// 通过 GetManager 读取，避免与启动流程并发读写全局变量
-	if m := JettyNat.GetManager(); m != nil {
-		m.CloseAllConnection()
-		m.Cancel()
-	}
-	wg.Wait()
+	runtime.Stop()
 	return "", nil
 }
 

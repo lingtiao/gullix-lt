@@ -93,7 +93,7 @@ func EventStreamHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func mountPublish() {
+func mountPublish(stop <-chan struct{}) {
 	NewConnectCh := JettyNat.NewConnectCh.Subscribe()
 	NewDisConnectCh := JettyNat.NewDisconnectCh.Subscribe()
 	NewForwardCh := JettyNat.NewForwardCh.Subscribe()
@@ -111,6 +111,8 @@ func mountPublish() {
 
 	for {
 		select {
+		case <-stop:
+			return
 		case Msg := <-NewCoreMsgCh:
 			Publish("CoreMsg", map[string]any{
 				"msg": Msg,

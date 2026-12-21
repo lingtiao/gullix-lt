@@ -12,6 +12,12 @@ import (
 
 var CoreManager *JettyNat.NatInfoManager
 
+var (
+	publisherMu   sync.Mutex
+	publisherStop chan struct{}
+	publisherDone chan struct{}
+)
+
 // HandlerFunc 定义了每个指令的标准处理函数签名
 type HandlerFunc func(payload []byte) Response
 
@@ -31,7 +37,39 @@ func Register(action string, handler HandlerFunc) {
 func InitEngine(m *JettyNat.NatInfoManager) {
 	CoreManager = m
 	mountCoreHandlers()
-	go mountPublish()
+	startPublisher()
+}
+
+func startPublisher() {
+	publisherMu.Lock()
+	defer publisherMu.Unlock()
+	if publisherStop != nil {
+		return
+	}
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	publisherStop = stop
+	publisherDone = done
+	go func() {
+		defer close(done)
+		mountPublish(stop)
+	}()
+}
+
+// ShutdownEngine stops the event publisher and releases the manager reference
+// so an embedded runtime can be started again in the same process.
+func ShutdownEngine() {
+	publisherMu.Lock()
+	stop := publisherStop
+	done := publisherDone
+	publisherStop = nil
+	publisherDone = nil
+	publisherMu.Unlock()
+	if stop != nil {
+		close(stop)
+		<-done
+	}
+	CoreManager = nil
 }
 
 // Dispatch 接收外部传入的 JSON 字节流，查表并分发执行 (供 HTTP API 或外部系统调用)
