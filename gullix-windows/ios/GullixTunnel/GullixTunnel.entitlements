@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- Keep in sync with Runner.entitlements: the provider IPC entitlement
+	     check needs the same synthetic team prefix on app and extension. -->
+	<key>com.apple.application-identifier</key>
+	<string>GULLIXLT01.top.t2t.gullix.gullixDesktop.tunnel</string>
+	<key>com.apple.developer.team-identifier</key>
+	<string>GULLIXLT01</string>
 	<key>com.apple.developer.networking.networkextension</key>
 	<array>
 		<string>packet-tunnel-provider</string>

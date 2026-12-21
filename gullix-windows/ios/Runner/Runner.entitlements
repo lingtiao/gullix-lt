@@ -2,6 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- nesessionmanager requires application-identifier/team-identifier for
+	     the sendProviderMessage IPC path. Xcode injects these from a real
+	     provisioning profile; our ad-hoc TrollStore signing must include
+	     them explicitly. Keep the team ID consistent with GullixTunnel.entitlements. -->
+	<key>com.apple.application-identifier</key>
+	<string>GULLIXLT01.top.t2t.gullix.gullixDesktop</string>
+	<key>com.apple.developer.team-identifier</key>
+	<string>GULLIXLT01</string>
 	<key>com.apple.developer.networking.networkextension</key>
 	<array>
 		<string>packet-tunnel-provider</string>

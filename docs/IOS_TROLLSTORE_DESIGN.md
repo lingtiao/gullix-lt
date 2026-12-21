@@ -3,7 +3,7 @@
 适用环境：**越狱 iPhone / iPad + TrollStore 2，iOS 14–16.6.1（实际以测试设备为准）**。  
 目标：在**不加入 Apple Developer Program**、不依赖 App Store / TestFlight 签名的前提下，通过 TrollStore 安装可用的无签名 IPA，并最终在真机上使用 Gullix TUN 组网能力。
 
-> 当前仓库没有 `ios/` 工程；本文件先确定架构和分阶段路线，不把“未签名壳”当成可用客户端。
+> Phase 0 的 `gullix-windows/ios/` 工程与 `GullixTunnel` Extension 已落地；本文件记录设计、真机验证结论与后续阶段约束，不把“未签名壳”当成可用客户端。
 
 ## 1. 现状与约束
 
@@ -67,6 +67,7 @@ Packet Tunnel Extension：GullixTunnel.appex（NEPacketTunnelProvider）
 - Extension 类型：`com.apple.networkextension.packet-tunnel`，Principal Class 为 `PacketTunnelProvider`。
 - Extension entitlement：
   - `com.apple.developer.networking.networkextension = [packet-tunnel-provider]`；
+  - **`com.apple.application-identifier` 与 `com.apple.developer.team-identifier` 必须显式写入 App 与 Extension**：App 为 `<TEAM>.<App Bundle ID>`，Extension 为 `<TEAM>.<Extension Bundle ID>`，二者使用同一 team。Xcode 正常签名时这两个 key 由 provisioning profile 自动注入；`codesign --force --sign - --entitlements ...` 只会写入文件里列出的 key，TrollStore 重新签名也不会补造它们。缺少时 `nesessionmanager` 会拒绝 `sendProviderMessage` 的 IPC（日志：`process <pid> is not entitled to establish IPC with plugins of type top.t2t.gullix.gullixDesktop`），但 VPN 启停仍然正常，表现为 Ping 回调收到 nil/空响应。Phase 0 PoC 使用合成 team `GULLIXLT01`（仅用于 TrollStore 自签，不是真实 Apple team）；
   - 如需 App/Extension 共享身份与配置：App Group（例如 `group.top.t2t.gullix`），在 IPA 中写入对应 entitlement，并以真机验证 TrollStore 是否接受；
   - App 侧同样写入 Network Extensions entitlement，确保 `NETunnelProviderManager` 保存与启动 VPN 配置时通过系统检查。
 - TrollStore 安装方式：未签名 IPA（`Payload/Gullix.app` 内含 `PlugIns/GullixTunnel.appex`）；在 macOS runner 上用 `codesign --force --sign - --entitlements ...` 或 `ldid -S...` 写入 ad-hoc 签名与 entitlements，再用 TrollStore 安装。
@@ -152,6 +153,7 @@ iOS 不能执行 `ip route`，也不能读取完整系统路由表；需要单�
   6. 真机用 TrollStore 安装 IPA；检查 VPN 权限弹窗、Extension 启动、Ping 返回。
 - 注意：
   - TrollStore 能绕过普通安装签名，但 **NetworkExtension entitlement 是否被系统接受、appex 是否能启动仍需真机实测**；
+  - Phase 0 真机结论（iOS 16.6.1 / TrollStore 2）：安装、NetworkExtension entitlement、VPN 启动与状态均通过；最初 Ping 空响应的根因是自签时缺少 `com.apple.application-identifier` / `com.apple.developer.team-identifier`，导致 `nesessionmanager` 拒绝 App→Extension 的 provider IPC，与主线程调用、`handleAppMessage` 实现或 bundle id 无关。CI 现在会校验 App 与 Extension 的这两个 key 及 team 一致性；
   - 若 TrollStore 下 Extension 无法启动，记录具体错误并评估方案 B（越狱直跑），不得把 UI 壳宣称为可用；
   - IPA 目标最低 iOS 版本随 Flutter 工程（当前模板为 15.0）；用户设备若为 iOS 14.x，需要单独确认降级方案。
 

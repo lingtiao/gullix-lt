@@ -20,6 +20,7 @@ jobs:
     env:
       APP_VERSION: '26.3.0'
       IPA_NAME: Gullix-26.3.0-ios-trollstore-poc.ipa
+      POC_TEAM_ID: 'GULLIXLT01'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -94,10 +95,26 @@ jobs:
             "$RUNNER_TEMP/runner-entitlements.plist" | grep -q "packet-tunnel-provider"
           /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.networking.networkextension' \
             "$RUNNER_TEMP/tunnel-entitlements.plist" | grep -q "packet-tunnel-provider"
+          # nesessionmanager rejects sendProviderMessage IPC unless the client
+          # carries application-identifier/team-identifier, even though VPN
+          # start/stop still works without them. Xcode injects these from a
+          # provisioning profile; this ad-hoc signing must write them itself.
+          app_application_id=$(/usr/libexec/PlistBuddy -c 'Print :com.apple.application-identifier' \
+            "$RUNNER_TEMP/runner-entitlements.plist")
+          ext_application_id=$(/usr/libexec/PlistBuddy -c 'Print :com.apple.application-identifier' \
+            "$RUNNER_TEMP/tunnel-entitlements.plist")
+          app_team_id=$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.team-identifier' \
+            "$RUNNER_TEMP/runner-entitlements.plist")
+          ext_team_id=$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.team-identifier' \
+            "$RUNNER_TEMP/tunnel-entitlements.plist")
+          test "$app_application_id" = "$POC_TEAM_ID.$app_id"
+          test "$ext_application_id" = "$POC_TEAM_ID.$ext_id"
+          test "$app_team_id" = "$POC_TEAM_ID"
+          test "$ext_team_id" = "$POC_TEAM_ID"
           echo "Runner bundle: $app_id"
           echo "Extension bundle: $ext_id"
           echo "Extension executable: $ext_exec"
-          echo "Entitlements verified: packet-tunnel-provider"
+          echo "Entitlements verified: packet-tunnel-provider, application-identifier=$app_application_id/$ext_application_id, team-identifier=$POC_TEAM_ID"
 
           rm -rf build/ios/ipa-poc
           mkdir -p build/ios/ipa-poc/Payload
