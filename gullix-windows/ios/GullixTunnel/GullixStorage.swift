@@ -41,7 +41,7 @@ enum GullixStorage {
   /// container is copied into it first so upgrades never lose an identity.
   static func prepareExtensionDataDir() throws -> Prepared {
     let fm = FileManager.default
-    let legacy = ownApplicationSupportDataDirURL()
+    let legacy = ownApplicationSupportDataDirURL
     if let shared = sharedDataDirURL {
       var migrated = false
       var note = ""
