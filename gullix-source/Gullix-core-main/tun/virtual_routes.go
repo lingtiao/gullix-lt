@@ -11,18 +11,14 @@ import (
 )
 
 const (
-	// IOSVirtualRouteBase is the virtual Gullix network always routed into the
-	// iOS packet tunnel. It is never a default route.
-	IOSVirtualRouteBase = "10.240.0.0/24"
+	// IOSVirtualRouteBase is the virtual Gullix overlay always routed into the
+	// iOS packet tunnel. It covers every peer overlay /24 allocated from
+	// 10.240.0.0/16 and is never a default route.
+	IOSVirtualRouteBase = "10.240.0.0/16"
 	// IOSTunnelLocalIP is the local address assigned to the iOS utun-equivalent.
 	// Peer traffic is rewritten between this address and each peer's negotiated
-	// virtual address. It sits inside the base /24 so the interface's connected
-	// route matches the required virtual route.
-	// IOSTunnelLocalIP is the local address assigned to the iOS utun-equivalent.
-	// It must stay outside the 10.240.0.0/16 overlay: an in-overlay /24 local
-	// interface makes the core's IP-pool allocator skip 10.240.0.0/24 and choose
-	// 10.240.1.0/24 for the first peer, which the required includedRoutes
-	// 10.240.0.0/24 would not cover.
+	// virtual address. It must stay outside the 10.240.0.0/16 overlay so the
+	// allocator always has 10.240.0.0/24 available for the first peer.
 	IOSTunnelLocalIP = "10.255.255.254"
 )
 

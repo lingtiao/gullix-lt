@@ -55,7 +55,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
   private let coreQueue = DispatchQueue(label: "top.t2t.gullix.core", qos: .userInitiated)
   private let accountQueue = DispatchQueue(label: "top.t2t.gullix.account", qos: .utility)
 
-  private static let baseRoute = "10.240.0.0/24"
+  private static let baseRoute = "10.240.0.0/16"
   private static let defaultLocalIP = "10.255.255.254"
 
   private var packetBridge: GullixPacketBridge?

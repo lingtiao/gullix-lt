@@ -35,7 +35,7 @@ func TestIncludedRoutesForAlwaysKeepsBaseAndRejectsUnsafeRoutes(t *testing.T) {
 		"10.240.0.0/24",
 		"bad-cidr",
 	})
-	want := []string{"10.240.0.0/24", "192.168.2.0/24", "192.168.3.0/24"}
+	want := []string{"10.240.0.0/16", "192.168.2.0/24", "192.168.3.0/24"}
 	if !reflect.DeepEqual(included, want) {
 		t.Fatalf("included routes = %#v, want %#v", included, want)
 	}

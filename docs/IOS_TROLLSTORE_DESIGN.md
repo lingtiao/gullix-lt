@@ -113,7 +113,7 @@ iOS 不能执行 `ip route`，也不能读取完整系统路由表；需要单�
 - 虚拟网卡配置：
   - `NEPacketTunnelNetworkSettings(tunnelRemoteAddress:)`；
   - `NEIPv4Settings`：地址为本机虚拟 IP（如 `10.240.0.x`），子网掩码 `255.255.255.0`；
-  - `includedRoutes` = `10.240.0.0/24`（Gullix 虚拟网段）+ 已被授权且 advertised 的共享 LAN CIDR；
+  - `includedRoutes` = `10.240.0.0/16`（Gullix overlay，覆盖所有 peer 的 /24）+ 已被授权且 advertised 的共享 LAN CIDR；
   - **不得**添加默认路由 `0.0.0.0/0`，不配置 WAN/全流量出口；不设置 DNS（避免 DNS 泄漏/劫持）。
 - 动态更新：
   - 核心收到网关共享网段广告、权限变化、auto_route 开关变化、共享配置移除时，计算新的 includedRoutes 列表；
@@ -125,11 +125,11 @@ iOS 不能执行 `ip route`，也不能读取完整系统路由表；需要单�
   - `auto_route=false` 时移除共享 LAN 的 includedRoutes（仅保留虚拟网段或按产品规则处理）；手动编辑路由在 iOS 上无系统命令入口，可先不提供或由 UI 管理虚拟 includedRoutes。
 - 关闭 TUN / 停止 VPN：Extension 停止、释放 packetFlow/socketpair、核心 Stop；下次启动重新评估路由。
 - Phase 1 实际实现：
-  - `NEIPv4Settings` 地址为 `10.255.255.254`，子网掩码 `255.255.255.0`；该地址**必须位于 `10.240.0.0/16` overlay 之外**：Phase 2 真机首次建立 TUN 时，iOS 接口占用 `10.240.0.0/24` 导致核心 `FindAvailableIPPool` 跳过该网段并分配 `10.240.1.0/24`，而必须保持的 `includedRoutes=["10.240.0.0/24"]` 无法覆盖它，TUN 无法转发；改为 overlay 外地址后，首个 peer 会正常分配 `10.240.0.0/24`；
-  - Extension 启动时先设置 `10.240.0.0/24` 的基础路由；核心启动后每 2 秒轮询 `gullix_core_tun_config_json()`，仅在 `includedRoutes` 变化时重新调用 `setTunnelNetworkSettings`；
+  - `NEIPv4Settings` 地址为 `10.255.255.254`，子网掩码 `255.255.255.0`；该地址**必须位于 `10.240.0.0/16` overlay 之外**：Phase 2 真机首次建立 TUN 时，iOS 接口占用 `10.240.0.0/24` 导致核心 `FindAvailableIPPool` 跳过该网段并分配 `10.240.1.0/24`；改为 overlay 外地址后，peer 分配不再受此影响。基础 includedRoutes 现为 `10.240.0.0/16`，覆盖该 overlay 内任一 peer 的 /24；
+  - Extension 启动时先设置 `10.240.0.0/16` 的基础路由；核心启动后每 2 秒轮询 `gullix_core_tun_config_json()`，仅在 `includedRoutes` 变化时重新调用 `setTunnelNetworkSettings`；
   - `tun/managed_routes_ios.go` 用内存虚拟路由集合实现 `AddPeerRoute/DeletePeerRoute/ListRouteNetworks/ListInterfaceNetworks`，`virtual_routes.go` 提供 `IncludedRoutesFor` 纯函数与 `auto_route` 相关的字段；
-  - 初始/刷新都强制包含 `10.240.0.0/24`，拒绝 `/0`、保留网段和 `10.240.0.0/16` 重叠项；路由状态包含 `routeBackend/routeConflictScope/routeLimitation`；
-  - 已知限制：核心 TUN 地址池是 `10.240.0.0/16`，而 iOS `includedRoutes` 目前只覆盖 `10.240.0.0/24`；多 peer 被分配到该 `/24` 之外的子网时不可达，需在 Phase 2 评估改为 `/16` 或按 peer 动态 includedRoutes。
+  - 初始/刷新都强制包含 `10.240.0.0/16`，拒绝 `/0`、保留网段和 `10.240.0.0/16` 重叠的额外路由；路由状态包含 `routeBackend/routeConflictScope/routeLimitation`；
+  - 已修复多 peer overlay 覆盖：基础 `includedRoutes` 改为 `10.240.0.0/16`，可覆盖 `10.240.1.0/24` 等后续 peer 子网（仍不允许默认路由）。
 
 ### 3.5 App ↔ Extension 与管控面
 
