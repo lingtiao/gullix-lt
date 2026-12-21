@@ -98,8 +98,8 @@ Packet Tunnel Extension：GullixTunnel.appex（NEPacketTunnelProvider）
 - `tun.OpenTun` 在 iOS 上改为返回此 `iosTunDevice`；`tun.Ready()` 与权限检查改为查询 Extension/VPN 状态。
 - Phase 1 实际实现：
   - Extension 进程内只有一个 `AF_UNIX`/`SOCK_DGRAM` socketpair；Go 侧为每个协商 peer 创建虚拟 `tun.Device`（类似 Android 单 VPN fd 模型），通过共享 socketpair 复用 `packetFlow`；
-  - OS→Go：源地址为本机虚拟地址 `10.240.0.254`，按目的 IP 匹配 peer 远端虚拟 IP 或已安装的共享 LAN 路由，改写源地址为该 peer 的本地虚拟 IP；
-  - Go→OS：目的地址为该 peer 本地虚拟 IP 时改写为 `10.240.0.254` 后写入 socketpair；
+  - OS→Go：源地址为本机虚拟地址 `10.255.255.254`，按目的 IP 匹配 peer 远端虚拟 IP 或已安装的共享 LAN 路由，改写源地址为该 peer 的本地虚拟 IP；
+  - Go→OS：目的地址为该 peer 本地虚拟 IP 时改写为 `10.255.255.254` 后写入 socketpair；
   - 仅处理 IPv4；Swift 侧使用 `SO_NOSIGPIPE` 和 `MSG_DONTWAIT`，Go 侧使用 64 KiB 包缓冲；不写 `/etc/hosts`，`HostAliases = false`；
   - `GullixPacketBridge` 计数（packetFlow 收/发、socketpair 收/发、丢弃、probe echo）通过 `bridgeStatus`/`bridgeTest` 返回。
   - Xcode 链接需要同时加 `-lresolv`（Go `net` 在 iOS 使用 `res_9_ninit/nsearch/nclose`）；`add_tunnel_target.rb` 把它加入 Extension 的 `OTHER_LDFLAGS`。
@@ -125,7 +125,7 @@ iOS 不能执行 `ip route`，也不能读取完整系统路由表；需要单�
   - `auto_route=false` 时移除共享 LAN 的 includedRoutes（仅保留虚拟网段或按产品规则处理）；手动编辑路由在 iOS 上无系统命令入口，可先不提供或由 UI 管理虚拟 includedRoutes。
 - 关闭 TUN / 停止 VPN：Extension 停止、释放 packetFlow/socketpair、核心 Stop；下次启动重新评估路由。
 - Phase 1 实际实现：
-  - `NEIPv4Settings` 地址为 `10.240.0.254`，子网掩码 `255.255.255.0`；
+  - `NEIPv4Settings` 地址为 `10.255.255.254`，子网掩码 `255.255.255.0`；该地址**必须位于 `10.240.0.0/16` overlay 之外**：Phase 2 真机首次建立 TUN 时，iOS 接口占用 `10.240.0.0/24` 导致核心 `FindAvailableIPPool` 跳过该网段并分配 `10.240.1.0/24`，而必须保持的 `includedRoutes=["10.240.0.0/24"]` 无法覆盖它，TUN 无法转发；改为 overlay 外地址后，首个 peer 会正常分配 `10.240.0.0/24`；
   - Extension 启动时先设置 `10.240.0.0/24` 的基础路由；核心启动后每 2 秒轮询 `gullix_core_tun_config_json()`，仅在 `includedRoutes` 变化时重新调用 `setTunnelNetworkSettings`；
   - `tun/managed_routes_ios.go` 用内存虚拟路由集合实现 `AddPeerRoute/DeletePeerRoute/ListRouteNetworks/ListInterfaceNetworks`，`virtual_routes.go` 提供 `IncludedRoutesFor` 纯函数与 `auto_route` 相关的字段；
   - 初始/刷新都强制包含 `10.240.0.0/24`，拒绝 `/0`、保留网段和 `10.240.0.0/16` 重叠项；路由状态包含 `routeBackend/routeConflictScope/routeLimitation`；

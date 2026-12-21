@@ -18,7 +18,12 @@ const (
 	// Peer traffic is rewritten between this address and each peer's negotiated
 	// virtual address. It sits inside the base /24 so the interface's connected
 	// route matches the required virtual route.
-	IOSTunnelLocalIP = "10.240.0.254"
+	// IOSTunnelLocalIP is the local address assigned to the iOS utun-equivalent.
+	// It must stay outside the 10.240.0.0/16 overlay: an in-overlay /24 local
+	// interface makes the core's IP-pool allocator skip 10.240.0.0/24 and choose
+	// 10.240.1.0/24 for the first peer, which the required includedRoutes
+	// 10.240.0.0/24 would not cover.
+	IOSTunnelLocalIP = "10.255.255.254"
 )
 
 var forbiddenIncludedPrefixes = []netip.Prefix{
