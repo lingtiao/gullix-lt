@@ -175,6 +175,7 @@ func (r *Runtime) Start() (err error) {
 	r.running = true
 	r.startedAt = startedAt
 	r.stateMu.Unlock()
+	engine.SetCloseHandler(r.Stop)
 	return nil
 }
 

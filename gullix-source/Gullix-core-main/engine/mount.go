@@ -338,9 +338,13 @@ func mountCoreHandlers() {
 	Register("CloseCore", func(payload []byte) Response {
 		go func() {
 			logger.Sugar.Info("Core Stopped, 正在清理底层资源...")
-			JettyNat.NatInfoMgr.CloseAllConnection()
+			if m := JettyNat.GetManager(); m != nil {
+				m.CloseAllConnection()
+			}
 			time.Sleep(1 * time.Second)
-			if err := logger.Sugar.Sync(); err != nil {
+			logger.Sync()
+			if runCloseHandler() {
+				return
 			}
 			os.Exit(0)
 		}()

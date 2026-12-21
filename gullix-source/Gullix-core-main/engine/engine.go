@@ -72,6 +72,30 @@ func ShutdownEngine() {
 	CoreManager = nil
 }
 
+var (
+	closeHandlerMu sync.RWMutex
+	closeHandler   func()
+)
+
+// SetCloseHandler installs the embedded runtime's graceful stop hook. The
+// CloseCore dispatch action uses it instead of os.Exit(0) when present.
+func SetCloseHandler(handler func()) {
+	closeHandlerMu.Lock()
+	closeHandler = handler
+	closeHandlerMu.Unlock()
+}
+
+func runCloseHandler() bool {
+	closeHandlerMu.RLock()
+	handler := closeHandler
+	closeHandlerMu.RUnlock()
+	if handler == nil {
+		return false
+	}
+	handler()
+	return true
+}
+
 // Dispatch 接收外部传入的 JSON 字节流，查表并分发执行 (供 HTTP API 或外部系统调用)
 func Dispatch(reqJSON []byte, r *http.Request) Response {
 	if CoreManager == nil {
