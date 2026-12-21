@@ -114,7 +114,6 @@ var commands = []command{
 	{"overview-reset", tr("恢复总览默认设置", "Reset overview settings"), false, nil},
 	{"layout", tr("设定总览布局", "Set overview layout"), false, []field{preset(literal("auto / stack / grid"), "auto")}},
 	{"language", tr("界面语言", "Interface language"), false, []field{input(literal("zh-CN / en"))}},
-	{checkUpdateCommand, tr("检查更新", "Check for updates"), false, nil},
 	{"theme", tr("设定终端配色", "Set terminal theme"), false, []field{preset(literal("dark / light"), "dark")}},
 	{"map", tr("打开连接拓扑", "Open connection topology"), false, nil},
 	{"connections", tr("打开设备表", "Open device list"), false, nil},

@@ -19,7 +19,6 @@ part 'network_map.dart';
 part 'connection_approval.dart';
 part 'peer_permissions.dart';
 part 'friend_dialogs.dart';
-part 'update_check.dart';
 
 const blue = Color(0xFF3778EE), green = Color(0xFF23A77C);
 
@@ -52,7 +51,6 @@ class _GullixShellState extends State<GullixShell> {
   Color get ink => dark ? const Color(0xFFE7EDF8) : const Color(0xFF202B42);
   bool _showingConnectionRequest = false;
   bool _coreStartupDialogScheduled = false;
-  bool _showingUpdate = false;
   CoreRouteStatus? _routeStatus;
   Object? _routeStatusError;
   bool _routeStatusInFlight = false;

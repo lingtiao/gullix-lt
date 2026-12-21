@@ -2033,13 +2033,6 @@ extension _Pages on _GullixShellState {
               busy: c.busy,
               english: c.english,
             ),
-            Padding(
-              padding: const EdgeInsetsDirectional.only(end: 12, bottom: 6),
-              child: TextButton(
-                onPressed: checkForUpdates,
-                child: Text(c.tr('检查更新', 'Check for updates')),
-              ),
-            ),
           ],
         ),
       ),

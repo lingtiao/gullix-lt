@@ -454,9 +454,6 @@ func (m *terminal) runCommand(cmd *command, args []string) {
 	case "help":
 		m.help()
 		return
-	case checkUpdateCommand:
-		m.checkUpdate(true)
-		return
 	case "exit":
 		m.quit = true
 		return

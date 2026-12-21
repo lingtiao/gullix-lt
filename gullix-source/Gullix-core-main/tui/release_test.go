@@ -85,59 +85,16 @@ func TestCheckTUIRelease(t *testing.T) {
 	}
 }
 
-func TestSettingsRunsUpdateCheckWithoutCore(t *testing.T) {
-	prefix, suffix := tuiPackagePattern(runtime.GOOS, runtime.GOARCH)
-	if prefix == "" {
-		t.Skip("the current test platform has no TUI package")
+func TestSettingsDoesNotOfferUpdateCheck(t *testing.T) {
+	s, m := simulatedTerminal(t, 116, 26)
+	m.prefs.Language = chinese
+	press(m, tcell.KeyRune, '7')
+	m.draw(s)
+	if strings.Contains(screenText(s), "检查更新") {
+		t.Fatal("settings still shows an update check action")
 	}
-	filename := prefix + "0.7.10" + suffix
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/downloads/SHA256SUMS":
-			_, _ = io.WriteString(w, checksumEntry(filename))
-		case r.Method == http.MethodHead && r.URL.Path == "/downloads/"+filename:
-			w.WriteHeader(http.StatusOK)
-		case r.Method == http.MethodGet && r.URL.Path == "/downloads/release.json":
-			_, _ = io.WriteString(w, `{"version":"0.7.10","notes":"Improved device discovery"}`)
-		default:
-			t.Errorf("unexpected request %s %s", r.Method, r.URL)
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer server.Close()
-	portal := account.PortalURL
-	account.PortalURL = server.URL
-	defer func() { account.PortalURL = portal }()
-
-	for _, lang := range []language{chinese, english} {
-		t.Run(string(lang), func(t *testing.T) {
-			s, m := simulatedTerminal(t, 116, 26)
-			m.ctx, m.updates, m.prefs.Language = t.Context(), make(chan update, 1), lang
-			defer m.workers.Wait()
-			m.checkUpdate(false)
-			press(m, tcell.KeyRune, '7')
-			press(m, tcell.KeyDown, 0)
-			m.draw(s)
-			if !strings.Contains(screenText(s), lang.text("检查更新", "Check for updates")) {
-				t.Fatal("settings did not show the update action")
-			}
-			press(m, tcell.KeyEnter, 0)
-			m.draw(s)
-			if !m.jobs[checkUpdateCommand] || !strings.Contains(screenText(s), lang.text("检查中…", "Checking…")) {
-				t.Fatal("Enter did not start an asynchronous update check")
-			}
-			select {
-			case change := <-m.updates:
-				m.receive(change)
-			case <-time.After(3 * time.Second):
-				t.Fatal("update check did not complete")
-			}
-			m.draw(s)
-			if screen := screenText(s); !strings.Contains(screen, lang.text("发现新版本 0.7.10", "Update available · 0.7.10")) ||
-				!strings.Contains(screen, server.URL+"/downloads/"+filename) || !strings.Contains(screen, "Improved device discovery") {
-				t.Fatalf("settings did not display the matching update:\n%s", screen)
-			}
-		})
+	if lookupCommand("check-update") != nil {
+		t.Fatal("check-update command is still registered")
 	}
 }
 

@@ -487,10 +487,6 @@ func (m *terminal) settingsRows() []row {
 	case "light":
 		theme = l.text("浅色", "Light")
 	}
-	updateStatus := "v" + m.version
-	if m.jobs[checkUpdateCommand] {
-		updateStatus = l.text("检查中…", "Checking…")
-	}
 	publicKey := m.id.key
 	keyStatus := l.text("按 Enter 查看", "Enter to view")
 	keyDetail := []string{publicKey}
@@ -507,7 +503,6 @@ func (m *terminal) settingsRows() []row {
 	}
 	return []row{
 		m.languageRow(),
-		{id: checkUpdateCommand, name: lookupCommand(checkUpdateCommand).title.render(l), info: updateStatus, tone: "blue", detail: []string{l.text("按 Enter 检查适用于当前系统和架构的 Gullix TUI 版本。", "Press Enter to check for a Gullix TUI release for your platform.")}},
 		{"identity", l.text("本机身份", "Local identity"), identity, "blue", []string{l.text("设备名  ", "Device name  ") + identity, l.text("公钥  ", "Public key  ") + value(publicKey), l.text("数据目录  ", "Data directory  ") + m.host.dir}, individual},
 		{id: "local-public-key", name: l.text("本机公钥", "Local public key"), info: keyStatus, tone: "blue", detail: keyDetail},
 		{"core", l.text("核心进程", "Core process"), coreStatus, "blue", []string{l.text("控制接口  ", "Control interface  ") + value(m.id.address), value(m.problem.render(l)), l.text("核心日志  logs/core.log", "Core log  logs/core.log")}, coreCommands},

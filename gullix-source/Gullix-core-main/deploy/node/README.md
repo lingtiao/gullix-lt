@@ -233,11 +233,9 @@ On Windows or Linux, press 7 to open **Settings**. Select **Interface language**
 
 Press `7` to open **Settings**, select **Local public key**, and press Enter to view the full key for the current data directory. The key is available while the core is offline.
 
-## 检查更新 / Check for updates
+## 更新 / Updates
 
-TUI 启动时不会自动检查更新或弹出更新提示。需要检查时按 `7` 打开设置，选中 **检查更新 / Check for updates** 后按 Enter，或运行 `:check-update`；有新版本时才显示版本、下载地址和更新内容。终端从官网的 `SHA256SUMS` 选择与当前系统和 CPU 架构匹配的 TUI 包。
-
-发布 TUI 时，在官网下载目录放置安装包及其 `SHA256SUMS` 记录。Windows 使用 `Gullix-TUI-VERSION-windows-ARCH-Setup.exe`，Linux 使用 `Gullix-node-VERSION-linux-ARCH.tar.gz`。图形客户端和 TUI 可从官网 `/downloads/release.json` 读取与 `version` 对应的 `notes` 字符串，也可读取对应 `vVERSION` 标签的 GitHub Release 正文。
+TUI 不检查更新，也不会在启动或设置中显示更新提示。需要升级时，请从官网下载并安装新版本。发布 TUI 时，在官网下载目录放置安装包及其 `SHA256SUMS` 记录；Windows 使用 `Gullix-TUI-VERSION-windows-ARCH-Setup.exe`，Linux 使用 `Gullix-node-VERSION-linux-ARCH.tar.gz`。
 
 ## 终端操作
 
