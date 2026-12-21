@@ -347,6 +347,7 @@ func (r *Runtime) stopResources(cancel context.CancelFunc, wg *sync.WaitGroup) {
 	JettyNat.SetManager(nil)
 	logger.Sugar.Info("核心引擎已停止")
 	logger.Sync()
+	logger.Close()
 }
 
 func resolveDataDir(dir string) (string, error) {

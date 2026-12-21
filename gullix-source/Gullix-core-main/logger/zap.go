@@ -3,6 +3,7 @@ package logger
 import (
 	"fmt"
 	"os"
+	"sync"
 	"time"
 
 	"go.uber.org/zap"
@@ -14,6 +15,9 @@ import (
 var (
 	Log   *zap.Logger        // 用于极速、强类型的结构化日志 (如 Log.Info("msg", zap.String("key", "val")))
 	Sugar *zap.SugaredLogger // 用于灵活的、支持占位符的日志 (如 Sugar.Infof("err: %v", err))
+
+	fileMu   sync.Mutex
+	fileHook *lumberjack.Logger
 )
 
 // init 函数会在包导入时自动执行，提供一个默认的控制台日志
@@ -83,6 +87,14 @@ func InitLogger(logFilePath string, isDebug, diagnosticEvents bool) {
 	Log = zap.New(core, options...)
 	Sugar = Log.Sugar()
 
+	fileMu.Lock()
+	previous := fileHook
+	fileHook = hook
+	fileMu.Unlock()
+	if previous != nil {
+		_ = previous.Close()
+	}
+
 	Sugar.Infof("系统日志模块初始化成功，输出路径: %s", logFilePath)
 }
 
@@ -94,4 +106,20 @@ func customTimeEncoder(t time.Time, enc zapcore.PrimitiveArrayEncoder) {
 // Sync 释放缓冲，通常在程序退出 (defer) 时调用
 func Sync() {
 	_ = Log.Sync()
+}
+
+// Close flushes and closes the file sink. Embedded runtimes call it when the
+// core stops so the log descriptor is not left open (and Windows temp
+// directories can be removed); a later InitLogger opens a fresh file.
+func Close() {
+	_ = Log.Sync()
+	fileMu.Lock()
+	hook := fileHook
+	fileHook = nil
+	fileMu.Unlock()
+	if hook != nil {
+		_ = hook.Close()
+	}
+	Log = zap.NewNop()
+	Sugar = Log.Sugar()
 }
