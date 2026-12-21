@@ -107,6 +107,7 @@ target.build_configurations.each do |config|
   settings['OTHER_LDFLAGS'] = [
     '$(inherited)',
     '$(SRCROOT)/GullixTunnel/libGullixCore.a',
+    '-lresolv',
   ]
   settings['PRODUCT_NAME'] = '$(TARGET_NAME)'
   settings['DEFINES_MODULE'] = 'YES'
