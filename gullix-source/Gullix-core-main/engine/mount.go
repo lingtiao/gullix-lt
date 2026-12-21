@@ -666,6 +666,11 @@ func (s *CoreGrpcServer) CloseCore(context.Context, *core_grpc.GetAllConnections
 		if s.shutdown != nil {
 			s.shutdown()
 		}
+		// Standalone and embedded runtimes install a stop hook so CloseCore
+		// releases the runtime and lets the process exit cleanly.
+		if runCloseHandler() {
+			return
+		}
 	}()
 
 	return &core_grpc.BaseResponse{Success: true}, nil
