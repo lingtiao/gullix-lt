@@ -29,14 +29,21 @@ attach_package() {
   checksum=${checksum%% *}
   existing=${release_digests[$name]:-}
   if [[ -n "$existing" ]]; then
-    if [[ "$existing" != "sha256:$checksum" ]]; then
-      echo "::warning::$name already exists with different or unverified bytes. Its release assets were preserved."
+    if [[ "$existing" == "sha256:$checksum" ]]; then
+      return
     fi
-    return
+    if [[ "${REPLACE_EXISTING:-0}" != "1" ]]; then
+      echo "::warning::$name already exists with different or unverified bytes. Its release assets were preserved."
+      return
+    fi
   fi
 
   cp "$source" "$stage/$name"
-  if ! gh release upload --repo "$GITHUB_REPOSITORY" -- "$RELEASE_TAG" "$stage/$name"; then
+  upload_args=()
+  if [[ -n "$existing" || "${REPLACE_EXISTING:-0}" == "1" ]]; then
+    upload_args+=(--clobber)
+  fi
+  if ! gh release upload --repo "$GITHUB_REPOSITORY" "${upload_args[@]}" -- "$RELEASE_TAG" "$stage/$name"; then
     failed=1
   fi
 }

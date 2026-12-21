@@ -1,0 +1,56 @@
+name: Rebuild existing release packages from current main
+
+on:
+  push:
+    tags:
+      - 'rebuild-v*'
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: Existing release version to rebuild (for example 26.3.0)
+        type: string
+        default: '26.3.0'
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    uses: ./.github/workflows/release.yml
+    with:
+      component: all
+      release_version: ${{ inputs.release_version || '26.3.0' }}
+
+  v3s:
+    uses: ./.github/workflows/v3s.yml
+    with:
+      release_version: ${{ inputs.release_version || '26.3.0' }}
+      package_revision: '2'
+
+  attach:
+    needs: [packages, v3s]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Replace release packages with rebuilt artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v${{ inputs.release_version || '26.3.0' }}
+          RELEASE_VERSION: ${{ inputs.release_version || '26.3.0' }}
+          APP_VERSION: ${{ inputs.release_version || '26.3.0' }}
+          OPKG_REVISION: '2'
+          REPLACE_EXISTING: '1'
+        run: |
+          set -euo pipefail
+          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --jq .id)
+          export RELEASE_ID="$release_id"
+          bash .github/scripts/attach-release-assets.sh
