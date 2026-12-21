@@ -640,112 +640,167 @@ extension _PeerPermissions on _GullixShellState {
     }
   }
 
+  void _handleRouteStatusChange() {
+    if (!mounted) return;
+    final wasConnected = _routeSectionConnected;
+    _routeSectionConnected = c.connected;
+    if (page != 3 || _routeStatusInFlight || !c.connected) return;
+    if (_routeStatus == null) {
+      if (_routeStatusError != null && !wasConnected) {
+        unawaited(_loadRouteStatus(showLoading: true));
+      }
+      return;
+    }
+    unawaited(_loadRouteStatus());
+  }
+
+  Future<void> _loadRouteStatus({bool showLoading = false}) async {
+    if (_routeStatusInFlight) {
+      _routeStatusReloadQueued = true;
+      return;
+    }
+    _routeStatusInFlight = true;
+    if (showLoading && mounted) {
+      update(() {
+        _routeStatusError = null;
+      });
+    }
+    try {
+      final next = await c.gateway.routeStatus();
+      if (!mounted) return;
+      update(() {
+        _routeStatus = next;
+        _routeStatusError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      if (_routeStatus == null) {
+        update(() {
+          _routeStatusError = e;
+        });
+      }
+    } finally {
+      _routeStatusInFlight = false;
+      if (_routeStatusReloadQueued && mounted) {
+        _routeStatusReloadQueued = false;
+        unawaited(_loadRouteStatus());
+      }
+    }
+  }
+
   Widget routeSettingsSection() {
-    return FutureBuilder<CoreRouteStatus>(
-      future: c.gateway.routeStatus(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return Column(
-            children: [
-              const Divider(),
-              settingRow(
-                Icons.route_outlined,
-                c.tr('自动添加对端局域网路由', 'Automatic peer LAN routes'),
-                c.tr('正在读取路由状态…', 'Loading route status…'),
-                const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
-            ],
-          );
+    if (!_routeStatusStarted) {
+      _routeStatusStarted = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          unawaited(_loadRouteStatus(showLoading: _routeStatus == null));
         }
-        if (snapshot.hasError) {
-          return Column(
-            children: [
-              const Divider(),
-              settingRow(
-                Icons.route_outlined,
-                c.tr('自动添加对端局域网路由', 'Automatic peer LAN routes'),
-                c.localizedError(snapshot.error!),
-                TextButton(
-                  onPressed: () { c.refresh(); },
-                  child: Text(c.tr('重试', 'Retry')),
-                ),
-              ),
-            ],
-          );
-        }
-        final status = snapshot.requireData;
-        final failed = status.routes
-            .where((r) => r.state == 'conflict' || r.state == 'error')
-            .toList(growable: false);
-        final failedCount = failed.length;
-        final installedCount =
-            status.routes.where((r) => r.installed).length;
+      });
+    }
+    final status = _routeStatus;
+    if (status == null) {
+      if (_routeStatusError != null) {
         return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Divider(),
             settingRow(
               Icons.route_outlined,
               c.tr('自动添加对端局域网路由', 'Automatic peer LAN routes'),
-              status.autoRoute
-                  ? c.tr(
-                      '已开启 · 已安装 $installedCount 条对端 LAN 路由；跨账号设备需在设备权限中逐网段授权。',
-                      'Enabled · $installedCount peer LAN routes installed; cross-account peers need per-subnet approval in device permissions.',
-                    )
-                  : c.tr(
-                      '已关闭 · 不自动安装对端路由；仍可使用手动路由（client-route.sh / route add）。',
-                      'Off · peer routes are not installed automatically; manual routes (client-route.sh / route add) remain available.',
-                    ),
-              Switch(
-                value: status.autoRoute,
-                onChanged: c.connected && !c.busy
-                    ? (value) => perform(
-                        () => c.gateway.setAutoRoute(value),
-                        success: value
-                            ? c.tr('已开启自动添加对端路由', 'Automatic peer routes enabled')
-                            : c.tr('已关闭自动添加对端路由', 'Automatic peer routes disabled'),
-                      )
-                    : null,
+              c.localizedError(_routeStatusError!),
+              TextButton(
+                onPressed: () {
+                  unawaited(_loadRouteStatus(showLoading: true));
+                },
+                child: Text(c.tr('重试', 'Retry')),
               ),
             ),
-            if (status.routes.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(left: 44, bottom: 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (final route in status.routes)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: Text(
-                          '${shortKey(route.peerName.isEmpty ? route.publicKey : route.peerName)} · ${route.network} · ${_routeStateLabel((network: route.network, authorized: route.authorized, installed: route.installed, state: route.state, detail: route.detail))}',
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            if (failed.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(left: 44, bottom: 8),
-                child: Text(
-                  c.tr(
-                    '存在 $failedCount 条冲突或安装失败的对端路由；请检查本机已有网段/路由或设备权限。',
-                    '$failedCount peer route(s) conflicted or failed; check local subnets/routes or device permissions.',
-                  ),
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: Theme.of(context).colorScheme.error,
-                  ),
-                ),
-              ),
           ],
         );
-      },
+      }
+      return Column(
+        children: [
+          const Divider(),
+          settingRow(
+            Icons.route_outlined,
+            c.tr('自动添加对端局域网路由', 'Automatic peer LAN routes'),
+            c.tr('正在读取路由状态…', 'Loading route status…'),
+            const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+        ],
+      );
+    }
+    final failed = status.routes
+        .where((r) => r.state == 'conflict' || r.state == 'error')
+        .toList(growable: false);
+    final failedCount = failed.length;
+    final installedCount = status.routes.where((r) => r.installed).length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Divider(),
+        settingRow(
+          Icons.route_outlined,
+          c.tr('自动添加对端局域网路由', 'Automatic peer LAN routes'),
+          status.autoRoute
+              ? c.tr(
+                  '已开启 · 已安装 $installedCount 条对端 LAN 路由；跨账号设备需在设备权限中逐网段授权。',
+                  'Enabled · $installedCount peer LAN routes installed; cross-account peers need per-subnet approval in device permissions.',
+                )
+              : c.tr(
+                  '已关闭 · 不自动安装对端路由；仍可使用手动路由（client-route.sh / route add）。',
+                  'Off · peer routes are not installed automatically; manual routes (client-route.sh / route add) remain available.',
+                ),
+          Switch(
+            value: status.autoRoute,
+            onChanged: c.connected && !c.busy
+                ? (value) async {
+                    await perform(
+                      () => c.gateway.setAutoRoute(value),
+                      success: value
+                          ? c.tr('已开启自动添加对端路由', 'Automatic peer routes enabled')
+                          : c.tr('已关闭自动添加对端路由', 'Automatic peer routes disabled'),
+                    );
+                    if (mounted) unawaited(_loadRouteStatus());
+                  }
+                : null,
+          ),
+        ),
+        if (status.routes.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(left: 44, bottom: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final route in status.routes)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      '${shortKey(route.peerName.isEmpty ? route.publicKey : route.peerName)} · ${route.network} · ${_routeStateLabel((network: route.network, authorized: route.authorized, installed: route.installed, state: route.state, detail: route.detail))}',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        if (failed.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(left: 44, bottom: 8),
+            child: Text(
+              c.tr(
+                '存在 $failedCount 条冲突或安装失败的对端路由；请检查本机已有网段/路由或设备权限。',
+                '$failedCount peer route(s) conflicted or failed; check local subnets/routes or device permissions.',
+              ),
+              style: TextStyle(
+                fontSize: 11,
+                color: Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

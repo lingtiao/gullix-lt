@@ -53,12 +53,20 @@ class _GullixShellState extends State<GullixShell> {
   bool _showingConnectionRequest = false;
   bool _coreStartupDialogScheduled = false;
   bool _showingUpdate = false;
+  CoreRouteStatus? _routeStatus;
+  Object? _routeStatusError;
+  bool _routeStatusInFlight = false;
+  bool _routeStatusReloadQueued = false;
+  bool _routeStatusStarted = false;
+  bool _routeSectionConnected = false;
 
   @override
   void initState() {
     super.initState();
+    _routeSectionConnected = c.connected;
     c.addListener(_scheduleConnectionRequest);
     c.addListener(_scheduleCoreStartupDialog);
+    c.addListener(_handleRouteStatusChange);
     _scheduleConnectionRequest();
     _scheduleCoreStartupDialog();
   }
@@ -77,8 +85,16 @@ class _GullixShellState extends State<GullixShell> {
     if (oldWidget.controller == c) return;
     oldWidget.controller.removeListener(_scheduleConnectionRequest);
     oldWidget.controller.removeListener(_scheduleCoreStartupDialog);
+    oldWidget.controller.removeListener(_handleRouteStatusChange);
     c.addListener(_scheduleConnectionRequest);
     c.addListener(_scheduleCoreStartupDialog);
+    c.addListener(_handleRouteStatusChange);
+    _routeSectionConnected = c.connected;
+    _routeStatus = null;
+    _routeStatusError = null;
+    _routeStatusInFlight = false;
+    _routeStatusReloadQueued = false;
+    _routeStatusStarted = false;
     _scheduleConnectionRequest();
     _scheduleCoreStartupDialog();
   }
@@ -119,6 +135,7 @@ class _GullixShellState extends State<GullixShell> {
   void dispose() {
     c.removeListener(_scheduleConnectionRequest);
     c.removeListener(_scheduleCoreStartupDialog);
+    c.removeListener(_handleRouteStatusChange);
     search.dispose();
     super.dispose();
   }
@@ -130,6 +147,10 @@ class _GullixShellState extends State<GullixShell> {
       query = '';
       search.clear();
     });
+    if (value == 3) {
+      _routeStatusStarted = true;
+      unawaited(_loadRouteStatus(showLoading: _routeStatus == null));
+    }
   }
 
   void toast(String text, {bool error = false}) {

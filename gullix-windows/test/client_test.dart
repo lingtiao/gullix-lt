@@ -65,6 +65,22 @@ class StartupGateway extends UninitializedGateway {
   }
 }
 
+class RouteStatusGateway extends StartupGateway {
+  int routeStatusCalls = 0;
+  bool autoRoute = true;
+
+  @override
+  Future<CoreRouteStatus> routeStatus() async {
+    routeStatusCalls++;
+    return CoreRouteStatus(autoRoute: autoRoute, routes: const []);
+  }
+
+  @override
+  Future<void> setAutoRoute(bool enabled) async {
+    autoRoute = enabled;
+  }
+}
+
 class ApprovalDemoGateway extends DemoGateway {
   final incoming = StreamController<CoreEvent>();
   final answers = <String>[];
@@ -988,6 +1004,45 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       await tester.runAsync(c.shutdown);
+    },
+  );
+  testWidgets(
+    'settings route section stays stable while polling refreshes controller',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({'startCoreOnLaunch': true});
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final gateway = RouteStatusGateway();
+      final controller = AppController(gateway);
+      addTearDown(controller.shutdown);
+      await controller.initialize();
+      expect(controller.connected, isTrue);
+      await tester.pumpWidget(
+        GullixApp(
+          controller: controller,
+          loadRelease: () async => const ReleaseInfo(gullixVersion),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('设置').first);
+      await tester.pumpAndSettle();
+      expect(find.text('自动添加对端局域网路由'), findsOneWidget);
+      expect(find.text('正在读取路由状态…'), findsNothing);
+      final initialCalls = gateway.routeStatusCalls;
+      expect(initialCalls, greaterThan(0));
+
+      await controller.refresh();
+      await tester.pump();
+      expect(find.text('正在读取路由状态…'), findsNothing);
+      expect(find.text('自动添加对端局域网路由'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(gateway.routeStatusCalls, greaterThan(initialCalls));
+      expect(find.text('正在读取路由状态…'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(controller.shutdown);
     },
   );
 }
