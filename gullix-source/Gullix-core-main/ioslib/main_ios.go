@@ -8,6 +8,8 @@ package main
 import "C"
 
 import (
+	"context"
+	"core/account"
 	"core/corelib"
 	JettyNat "core/jetty_nat"
 	"core/tun"
@@ -170,6 +172,51 @@ func gullix_core_bridge_probe(timeoutMs C.int) *C.char {
 		"bridge":    tun.BridgeInfo(),
 		"magicSeen": tun.BridgeInfo().ProbeEchoes,
 	})
+}
+
+//export gullix_control_info_json
+func gullix_control_info_json(dataDirC *C.char) *C.char {
+	if dataDirC == nil {
+		return jsonResult(map[string]any{"ok": false, "error": "dataDir is null"})
+	}
+	return jsonResult(corelib.ReadControlInfo(C.GoString(dataDirC)))
+}
+
+//export gullix_account_action_json
+func gullix_account_action_json(dataDirC, actionC, inputC *C.char) *C.char {
+	if dataDirC == nil || actionC == nil {
+		return jsonResult(map[string]any{"ok": false, "error": "dataDir or action is null"})
+	}
+	dir := C.GoString(dataDirC)
+	action := C.GoString(actionC)
+	input := "{}"
+	if inputC != nil {
+		if value := C.GoString(inputC); value != "" {
+			input = value
+		}
+	}
+	timeout := 20 * time.Second
+	switch action {
+	case "activate":
+		timeout = 30 * time.Second
+	case "check":
+		timeout = 20 * time.Second
+	case "peers":
+		timeout = 8 * time.Second
+	case "unbind":
+		timeout = 20 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	result, err := account.RunAction(ctx, dir, action, []byte(input))
+	if err != nil {
+		code := "error"
+		if account.DeviceAuthorizationRejected(err) {
+			code = "auth"
+		}
+		return jsonResult(map[string]any{"ok": false, "error": err.Error(), "code": code})
+	}
+	return jsonResult(map[string]any{"ok": true, "result": result})
 }
 
 //export gullix_core_free
