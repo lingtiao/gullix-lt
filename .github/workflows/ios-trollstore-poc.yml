@@ -83,7 +83,9 @@ jobs:
         working-directory: gullix-windows
         shell: bash
         run: |
+          exec > >(tee "$RUNNER_TEMP/ios-package.log") 2>&1
           set -euo pipefail
+          set -x
           APP="build/ios/iphoneos/Runner.app"
           EXT="$APP/PlugIns/GullixTunnel.appex"
           test -d "$APP"
@@ -146,9 +148,9 @@ jobs:
 
           # Phase 1: verify the embedded Go core and the Phase 0 markers survived
           # linking, signing, and packaging.
-          strings "$EXT/$ext_exec" | grep -q "ios-corelib-phase1-1"
-          strings "$EXT/$ext_exec" | grep -q "entitlements-fix-1"
-          strings "$APP/Runner" | grep -q "entitlements-fix-1"
+          grep -aq "ios-corelib-phase1-1" "$EXT/$ext_exec"
+          grep -aq "entitlements-fix-1" "$EXT/$ext_exec"
+          grep -aq "entitlements-fix-1" "$APP/Runner"
           echo "Embedded Go core marker verified: ios-corelib-phase1-1"
 
           rm -rf build/ios/ipa-poc
@@ -194,7 +196,9 @@ jobs:
           # annotations to 10 because GitHub drops annotations beyond that.
           set +e
           log=""
-          if [ -f "$RUNNER_TEMP/ios-build.log" ]; then
+          if [ -f "$RUNNER_TEMP/ios-package.log" ]; then
+            log="$RUNNER_TEMP/ios-package.log"
+          elif [ -f "$RUNNER_TEMP/ios-build.log" ]; then
             log="$RUNNER_TEMP/ios-build.log"
           elif [ -f "$RUNNER_TEMP/go-ios-build.log" ]; then
             log="$RUNNER_TEMP/go-ios-build.log"
