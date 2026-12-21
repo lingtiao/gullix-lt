@@ -5,12 +5,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"runtime"
 	"strings"
 	"testing"
-	"time"
 
-	"core/account"
 	"github.com/gdamore/tcell/v2"
 )
 
