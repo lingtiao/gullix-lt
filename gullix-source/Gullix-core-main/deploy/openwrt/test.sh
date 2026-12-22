@@ -70,11 +70,11 @@ ok "no-gateway clears rules"
 sh "$SCRIPT_DIR/build-ipk.sh" --bin-dir "$TMP/bin" --version 0.7.5 --arch amd64 --out-dir "$TMP/out" >/dev/null
 IPK="$TMP/out/Gullix-Gateway-0.7.5-openwrt-amd64.ipk"
 [ -f "$IPK" ] || fail "ipk missing"
-if command -v ar >/dev/null 2>&1; then
-	ar t "$IPK" | grep -qx control.tar.gz || fail "ipk control missing"
-	ar t "$IPK" | grep -qx data.tar.gz || fail "ipk data missing"
-	ok "ipk archive"
-fi
+tar -tzf "$IPK" | grep -qx './control.tar.gz' || fail "ipk control missing"
+tar -tzf "$IPK" | grep -qx './data.tar.gz' || fail "ipk data missing"
+tar -tzf "$IPK" | grep -qx './debian-binary' || fail "ipk debian-binary missing"
+gzip -t "$IPK" || fail "ipk is not a gzip archive"
+ok "ipk gzip-tar archive"
 
 sh "$SCRIPT_DIR/install.sh" --root "$TMP/root" --platform openwrt --arch amd64 --bundle "$TMP/bin" --uninstall >/dev/null
 [ -d "$TMP/root/var/lib/gullix" ] || fail "uninstall removed data"

@@ -52,7 +52,7 @@ P4 Phase 1 对 `tun/OpenTun_linux.go` 做了最小修复：传给 `OpenTun/OpenP
 | `gullix-gateway-sync.sh` | 安装为 `/usr/sbin/gullix-gateway-sync`：UCI ↔ gateway.conf/gateway-settings.json/nft/sysctl 同步，校验 nft 并 reload fw4；支持 `--from-conf`、`--no-restart` |
 | `gullix.config.default` | `/etc/config/gullix` 的 UCI 默认配置（gateway/service 两节，作为 opkg conffile） |
 | `gullix-core.init` / `gullix-web.init` | procd 模板；核心启动前会调用 gateway-sync 同步 UCI 配置 |
-| `build-ipk.sh` | 用预编译静态二进制与本目录资料构建可验证的 OpenWrt `.ipk`（ar + control/data tar.gz） |
+| `build-ipk.sh` | 用预编译静态二进制与本目录资料构建可验证的 OpenWrt `.ipk`（gzip 压缩 tar，含 debian-binary/control/data） |
 | `Makefile` | OpenWrt SDK 包定义模板（`GULLIX_BIN_DIR` 指向预编译二进制目录） |
 | `test.sh` | BHF-b/本地可运行的 staging 安装、UCI 同步、nft 语法、ipk、LuCI 静态检查 |
 | `luci/` | LuCI JS 配置页、菜单与 rpcd ACL（OpenWrt 22.03+；未在真实 LuCI 硬件实测） |
@@ -454,6 +454,6 @@ sh install.sh --uninstall --purge-data
 
 - **多共享 LAN**：`--lan-cidr` 可重复，或 `--lan-cidrs a,b`；UCI `list shared_lan` 最多 8 条，核心 `gateway-settings.json` 与 nft 集合一致。`--no-gateway`/`--uninstall` 清空 `shared_lans` 并保留 `auto_route`。校验与核心一致（IPv4、保留/TUN 10.240.0.0/16 重叠、重复/互相重叠、超 8 条、默认路由拒绝）。
 - **UCI/LuCI**：`/etc/config/gullix` 为 OpenWrt 侧源配置；`gullix-gateway-sync` 在 procd 核心启动前同步，手工/LuCI 修改后可执行 `apply`；Web 保存路由设置后调用 `--from-conf --no-restart` 并返回同步警告。LuCI 文件位于 `luci/`，需要 `luci-base`/rpcd UCI ACL；因无真实 OpenWrt 环境，本轮仅做 JS/JSON 语法与静态路径检查，需在真实 LuCI 上复验。
-- **opkg/ipk**：`build-ipk.sh` 产出标准 ar `.ipk`（`debian-binary`、`control.tar.gz`、`data.tar.gz`），`control` 含 kmod-tun/ip-full/ca-bundle/firewall4/luci-base 依赖与架构映射，`conffiles=/etc/config/gullix`，`postinst` 不自动创建身份/不激活账号，`prerm` 停止/禁用服务并移除规则。`Makefile` 为 OpenWrt SDK 模板；无真实 opkg 安装测试。
+- **opkg/ipk**：`build-ipk.sh` 产出 OpenWrt gzip 压缩 tar `.ipk`（`debian-binary`、`control.tar.gz`、`data.tar.gz`；真实 OpenWrt opkg 不接受 Debian ar 格式），`control` 含 kmod-tun/ip-full/ca-bundle/firewall4/luci-base 依赖与架构映射，`conffiles=/etc/config/gullix`，`postinst` 不自动创建身份/不激活账号，`prerm` 停止/禁用服务并移除规则。`Makefile` 为 OpenWrt SDK 模板；无真实 opkg 安装测试。
 - **TUI**：新增第 8 页“路由/Routes”与 `:routes` 命令：TUN 状态/接口/IP、auto_route、共享 LAN、每对端路由（授权/安装/状态/错误/更新时间）及自动路由开关（保留 shared_lans）；老核心不支持 RPC 时显示明确提示。TUI 单测覆盖行/详情/空状态/不可用回退。
 - **验证**：`test.sh` 覆盖多 LAN staging 安装、重叠拒绝、UCI auto_route 保留、`--from-conf` 同步、nft 语法、no-gateway、ipk 归档、卸载数据保留、LuCI JS/JSON；BHF-b netns 多 LAN 真实验证（两条自动路由/两 LAN 主机可达/移除一条只清对应路由/剩余可达/无默认路由/WAN 不可达）见 `docs/END_TO_END_VERIFICATION.md` 第 11 节。

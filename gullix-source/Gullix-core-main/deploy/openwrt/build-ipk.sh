@@ -1,7 +1,8 @@
 #!/bin/sh
 # Build a self-contained OpenWrt .ipk from prebuilt static Go binaries.
-# POSIX sh compatible. Produces an ar archive with debian-binary,
-# control.tar.gz and data.tar.gz. Does not require the OpenWrt SDK.
+# POSIX sh compatible. Produces an OpenWrt gzip-compressed tar .ipk with
+# debian-binary, control.tar.gz and data.tar.gz. Does not require the
+# OpenWrt SDK. (OpenWrt's opkg rejects Debian-style ar archives.)
 set -eu
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 BIN_DIR=
@@ -143,7 +144,8 @@ printf '2.0\n' > "$TMP/debian-binary"
 IPK="$OUT_DIR/Gullix-Gateway-${VERSION}-openwrt-${ARCH}.ipk"
 mkdir -p "$OUT_DIR"
 rm -f "$IPK"
-( cd "$TMP" && ar r "$IPK" debian-binary control.tar.gz data.tar.gz >/dev/null )
+# OpenWrt .ipk packages are gzip-compressed tar archives (not ar/deb).
+( cd "$TMP" && tar -czf "$IPK" ./debian-binary ./data.tar.gz ./control.tar.gz )
 [ -f "$IPK" ] || die "failed to build $IPK"
 sha256sum "$IPK" 2>/dev/null | awk '{print $1}' > "$IPK.sha256" || true
 info "built $IPK"
