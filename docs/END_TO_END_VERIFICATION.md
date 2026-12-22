@@ -478,3 +478,31 @@ node test.js
 | LuCI | root 登录后 `/cgi-bin/luci/admin/services/gullix` 返回 200，页面含 `Gullix Gateway`/`luci-app-gullix`；`/luci-static/resources/view/gullix/gateway.js` 返回 200；菜单 JSON 中 `admin/services/gullix` 可解析 |
 | 持久化 | 发现 OpenWrt `/var -> tmpfs`，默认 `/var/lib/gullix` 重启丢失；改为 `/etc/gullix/data` 后，重启 VM，`/etc/gullix/data/config/core.ini` 保留、procd 核心 `running=true`、UCI `shared_lan`、`gateway-settings.json`、fw4 链与 `ip_forward=1` 全部恢复 |
 | 未实测 | 真实 OpenWrt 硬件的 Wi-Fi/交换机、真实 Windows↔OpenWrt P2P/TUN 数据面、OpenWrt 25.x/apk 包管理器、真实 opkg 升级/卸载后清理；VM 为 512MB 内存、无生产数据/Key |
+
+## 13. OpenWrt 25.12/apk、旧 UCI 迁移、fw4 include 修复与真实 Windows↔OpenWrt TUN 复验（2026-12-22）
+
+### 13.1 OpenWrt 25.12.7 / apk（x86_64 KVM VM）
+
+- 官方 `openwrt-25.12.7-x86-64-generic-ext4-combined.img.gz`（sha256 `968ef1e1...`），OpenWrt 25.12.7 r33553；`/dev/net/tun`、`kmod-tun`、`ip-full`、`ca-bundle`、`luci` 就绪。
+- `build-apk.sh` 从同源 `.ipk` 提取 payload/control，使用 OpenWrt 25.12 SDK host `apk mkpkg` 生成 ADB v3 `.apk`；`gullix-gateway-26.3.0-r1.apk` 安装成功，procd `gullix-core` 正常运行，UCI/fw4/LuCI 文件齐全。
+- 25.12 实测 `gullix-gateway-sync` 自动注册 `firewall.gullix_gateway` include，`nft list chain inet fw4 gullix_gateway_forward` 与 fw4 `forward` accept 规则存在，`ip_forward=1`；重启后 `/etc/gullix/data` 身份、UCI、fw4 规则与 procd 服务恢复。
+- 25.12 上模拟旧 UCI `data_dir=/var/lib/gullix` + `/var/lib/gullix` 数据，重新安装新包后 post-install 自动复制到 `/etc/gullix/data` 并更新 UCI；24.10.8 同样通过 opkg postinst 实测迁移成功。
+- 25.12 上 `apk` 升级因 120MB 测试镜像剩余空间不足失败（20MB 可用无法同时容纳旧/新 51MB 安装），已用 `apk del` 后重新安装完成迁移验证；真实设备需足够 overlay 空间。
+
+### 13.2 fw4 forward 真实缺陷与修复
+
+- 在真实 OpenWrt 25.12 上，仅 priority -10 的 `gullix_gateway_forward` 接受 `gx-* -> LAN` 并不足够：fw4 自己的 `forward` 链（priority filter，policy drop，末尾 `handle_reject`）仍会执行，实测从 A ping C 返回 `Destination Port Unreachable`，fw4 `forward` 链计数增加。
+- 修复：新增 `gullix-gateway-fw4.sh`（UCI firewall include，type=script），在 fw4 `forward` 链顶部插入精确 `iifname "gx-*" oifname "br-lan" ip saddr 10.240.0.0/16 ip daddr { <shared_lans> } accept comment "gullix-gateway"`；`install.sh`/`gullix-gateway-sync` 自动注册/移除 `firewall.gullix_gateway` include，`prerm` 卸载清理；安装前备份 `firewall.config`，失败恢复。
+- 修复后真实 Linux A↔OpenWrt B：A→C ping 成功、HTTP 返回 `P6-LAN-OK`；B→C 原始连接与 TUN 返回均验证。
+
+### 13.3 真实 Windows↔OpenWrt B↔LAN C TUN 转发
+
+- 环境：BHF Windows（真实 Windows 客户端/核心，临时添加测试信任后已还原），OpenWrt 25.12.7 VM（B，KVM，公网 UDP hostfwd 15502→5502），C 为 B 内独立 veth/netns LAN 主机 `192.168.2.10`（uhttpd 8080），A/B 分别获得 TUN `10.240.1.1`/`10.240.1.2`；跨账号手动信任、显式 `tun.join` 与 A 的 `lan.route` 授权。
+- 实测结果：Windows BHF `ping 192.168.2.10` 2/2 成功；`curl http://192.168.2.10:8080/` 返回 `P6-LAN-OK`；Windows 自动路由 `192.168.2.0/24` 指向 B 的 TUN 接口。
+- 清理：通过 gRPC `DisconnectInfoByName`、移除 `lan.route`/`tun.join` 权限和 `TrustPeer`；BHF `whitelist` 与 `peer-permissions.json` 与测试前备份 diff 为空；BHF TUN/路由已移除；B 停止并保留 VM 镜像；生产 `gullix-activation`/Nginx active；未重启生产服务。
+- 注意：该测试为了使用真实 Windows TUN，临时向 BHF 生产核心加入/移除了单个测试信任条目（未改其它配置/数据，测试后完全恢复）；测试机为 KVM VM，不是真实 OpenWrt 路由器硬件。
+
+### 13.4 V3s `.ipk` 格式
+
+- `package-v3s.py` 改为 OpenWrt 风格 gzip 压缩 tar（`./debian-binary`、`./data.tar.gz`、`./control.tar.gz`），不再生成 Debian ar；`.github/workflows/v3s.yml` 改为 tar 解包校验。
+- 生成 `gullix-v3s_26.3.0-2_v3s_armv7_glibc.ipk` 为 gzip tar；在真实 OpenWrt 24.10 opkg 上以 `--add-arch v3s_armv7_glibc:1`/`--force-depends` 验证包可解析、control 正确、postinst 执行并存装文件（x86 VM 根分区空间不足只影响 opkg status 写回，随后已清理）；真实 V3s 设备/内核仍待上板复验。

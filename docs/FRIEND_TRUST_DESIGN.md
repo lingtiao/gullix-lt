@@ -513,7 +513,7 @@ sh install.sh --gateway --lan-if br-lan --lan-cidr 192.168.2.0/24 --name LAN-B-G
 ### 16.4 转发、NAT 与防火墙（Phase 1 已实现）
 
 - **IPv4 forwarding**：`install.sh --gateway` 写入 `/etc/sysctl.d/99-gullix-gateway.conf`（`net.ipv4.ip_forward=1`），OpenWrt 上立即执行 `sysctl -w net.ipv4.ip_forward=1` 并持久化。卸载只移除本包文件，不擅自回退运行值。
-- **OpenWrt fw4/nftables**：渲染模板 `deploy/openwrt/gullix-gateway.nft` 到 `/etc/nftables.d/gullix-gateway.nft`。OpenWrt firewall4 上游模板在 `table inet fw4` 内执行 `include "/etc/nftables.d/*.nft"`，会随每次 fw4 启动/reload 自动加载，无需修改 `/etc/config/firewall`。安装前备份已存在的 `gullix-gateway.nft`、sysctl 文件以及只读副本 `/etc/config/firewall` 到 `/etc/gullix/backup-p4-<时间>/`；新规则先通过 `nft -c -f` 语法校验（fw4 片段包在临时表内校验），`fw4 reload`/sysctl 失败会回滚并恢复原文件。
+- **OpenWrt fw4/nftables**：渲染模板 `deploy/openwrt/gullix-gateway.nft` 到 `/etc/nftables.d/gullix-gateway.nft`。OpenWrt firewall4 上游模板在 `table inet fw4` 内执行 `include "/etc/nftables.d/*.nft"`，会随每次 fw4 启动/reload 自动加载；同时通过 `/etc/config/firewall` 的 `gullix_gateway` include（`type=script`，`/usr/share/gullix/gullix-gateway-fw4.sh`）在 fw4 `forward` 链插入精确 `gx-* -> LAN` accept。真实 fw4 会继续执行后续 base chain，仅 priority -10 的 accept 不足以放行。安装前备份 `gullix-gateway.nft`、sysctl 与 `/etc/config/firewall`；`fw4 reload`/sysctl 失败会回滚并恢复原 firewall 配置；`--no-gateway`/卸载会移除该 include。`gullix-gateway-sync apply` 会在真实 OpenWrt 上自动注册该 include。
 - **转发规则**（`gullix_gateway_forward` 基链，`priority filter - 10; policy accept`，仅 IPv4 显式动作）：
   - `iifname "gx-*" oifname "<LAN_IF>" ip saddr 10.240.0.0/16 ip daddr <LAN_CIDR> accept`：仅允许 Gullix TUN → 配置 LAN 网段；
   - `iifname "<LAN_IF>" oifname "gx-*" ip daddr 10.240.0.0/16 ct state established,related accept`：LAN 回程仅放行已建立/相关流量；
@@ -602,13 +602,13 @@ ip route add 192.168.2.0/24 via <B_TUN_IP> dev gx-<12位hex>
 | 编号 | 需求 | 当前状态（Phase 1 + Phase 2） |
 | --- | --- | --- |
 | GW-1 | OpenWrt 打包：Makefile + opkg 包，按架构产出 amd64/arm64/armv7/x86，依赖 `kmod-tun`、`iproute2`、`ca-bundle` | P6 实现：`build-ipk.sh` 生成 OpenWrt gzip tar `.ipk`（debian-binary、control/data、conffiles/postinst/prerm），`Makefile` 提供 OpenWrt SDK 模板；真实 OpenWrt opkg 不接受 ar 格式，已改为 gzip tar 并在 OpenWrt 24.10.8 x86_64 VM 实测安装 |
-| GW-2 | procd 初始化脚本与 UCI 配置（数据目录、激活服务地址、TUN、局域网子网、是否允许转发） | P6 实现：`/etc/config/gullix`（gateway/service）+ `gullix-gateway-sync` 同步 + LuCI 配置页/菜单/ACL；真实 OpenWrt/LuCI 渲染与提交未实测 |
+| GW-2 | procd 初始化脚本与 UCI 配置（数据目录、激活服务地址、TUN、局域网子网、是否允许转发） | P6 实现：`/etc/config/gullix`（gateway/service）+ `gullix-gateway-sync` 同步 + LuCI 配置页/菜单/ACL；已在 OpenWrt 24.10.8/25.12.7 VM 实测 procd、UCI、LuCI 配置页 HTTP 200；真实硬件与浏览器交互提交未实测 |
 | GW-3 | 核心网关模式：为每个已信任对端配置可路由的局域网网段，自动添加/清理路由（`ip route`）与接口热插拔 | Phase 2 已实现：网关共享网段配置 + 自动通告 + 客户端自动安装/清理路由（经对端 TUN）；OpenWrt 防火墙仍按 Phase 1 配置 |
 | GW-4 | 子网路由通告：把本机直连私有网段通过控制面告知已信任对端并经对端授权后生效，替代手工静态路由 | Phase 2 已实现：`AdvertiseRoutes`/`RequestRoutes` + 同账号默认允许、跨账号 `lan.route` 逐网段授权 + 清理/冲突检测 |
 | GW-5 | 可选出口节点模式：策略路由默认出口 + 对端转发/NAT 检测 | 未实现（后续）；仅可选 LAN 回程 MASQUERADE，不做 WAN 出口/默认路由 |
 | GW-6 | 客户端/TUI 展示：本机 TUN IP、可发布网段、对端网段、转发状态与诊断 | P6 实现：Linux Web + Windows Flutter 总开关/状态/逐网段权限，TUI 第 8 页“路由”与 `:routes` 命令（TUN/共享 LAN/对端路由/自动路由开关）；老核心不支持时显示提示 |
 | GW-7 | 安全默认值：跨 Key 好友默认拒绝 TUN/子网访问，需按对端、按网段显式授权 | 已实现：跨 Key 需 `tun.join` + `lan.route` 逐 CIDR；同账号默认允许可逐 CIDR 拒绝；自动路由总开关默认开启；不安装默认路由 |
-| GW-8 | 自动化验证：两套 Linux 网络命名空间或虚拟机模拟 A/B/C，验证直连、路由转发、NAT、MSS 与断线清理 | Phase 1/2 均已在 BHF-b 隔离 netns + 真实核心/TUN/nft 验证（P4 转发/MSS/TUN 重建；P5 自动路由/授权/冲突/清理/重连）；P6 增加双共享 LAN netns 验证（两路由/两 LAN 主机/移除一条仅清理对应路由/无默认路由）；真实 OpenWrt 硬件与真实 Windows↔OpenWrt 未实测 |
+| GW-8 | 自动化验证：两套 Linux 网络命名空间或虚拟机模拟 A/B/C，验证直连、路由转发、NAT、MSS 与断线清理 | Phase 1/2 均已在 BHF-b 隔离 netns + 真实核心/TUN/nft 验证（P4 转发/MSS/TUN 重建；P5 自动路由/授权/冲突/清理/重连）；P6 增加双共享 LAN netns 验证（两路由/两 LAN 主机/移除一条仅清理对应路由/无默认路由）；OpenWrt 24.10.8/25.12.7 x86_64 KVM 与 Windows BHF↔OpenWrt 已完成真实 TUN/LAN 转发复验（见 `docs/END_TO_END_VERIFICATION.md` 第 13 节）；真实 OpenWrt 硬件（非 x86 VM）仍未实测 |
 
 ### 16.10 验收标准（新增）
 
