@@ -85,7 +85,7 @@ read_uci_gateway() {
 	UCI_AUTO_ROUTE=1
 	UCI_SHARED_LAN=''
 	UCI_PREFIX=/opt/gullix
-	UCI_DATA_DIR=/var/lib/gullix
+	UCI_DATA_DIR=/etc/gullix/data
 	UCI_WEB_ENABLED=0
 	UCI_WEB_LISTEN=127.0.0.1:8787
 	[ "$UCI_PRESENT" = "1" ] || return 0
@@ -97,7 +97,7 @@ read_uci_gateway() {
 			gsub(/\047/, "\047\\\047\047", s)
 			return "\047" s "\047"
 		}
-		BEGIN { type = ""; enabled = "1"; lanif = "br-lan"; masq = "0"; auto = "1"; shared = ""; prefix = "/opt/gullix"; data = "/var/lib/gullix"; web = "0"; listen = "127.0.0.1:8787" }
+		BEGIN { type = ""; enabled = "1"; lanif = "br-lan"; masq = "0"; auto = "1"; shared = ""; prefix = "/opt/gullix"; data = "/etc/gullix/data"; web = "0"; listen = "127.0.0.1:8787" }
 		$1 == "config" {
 			type = $2; next
 		}
@@ -149,7 +149,7 @@ write_uci_gateway() {
 		printf "\toption auto_route '%s'\n" "${AUTO_ROUTE:-1}"
 		printf '\nconfig service '\''service'\''\n'
 		printf "\toption prefix '%s'\n" "${PREFIX:-/opt/gullix}"
-		printf "\toption data_dir '%s'\n" "${DATA_DIR:-/var/lib/gullix}"
+		printf "\toption data_dir '%s'\n" "${DATA_DIR:-/etc/gullix/data}"
 		printf "\toption web_enabled '%s'\n" "${WEB_ENABLED:-0}"
 		printf "\toption web_listen '%s'\n" "${WEB_LISTEN:-127.0.0.1:8787}"
 	} > "$_tmp"

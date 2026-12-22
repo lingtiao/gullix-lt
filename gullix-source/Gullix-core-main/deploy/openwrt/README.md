@@ -71,6 +71,8 @@ P4 Phase 1 对 `tun/OpenTun_linux.go` 做了最小修复：传给 `OpenTun/OpenP
   - 建议安装：`opkg update && opkg install kmod-tun ip-full ca-bundle`
 - **普通 Linux 依赖**：`/dev/net/tun`、`iproute2`、`nftables`；服务管理需自行使用 systemd 或其他方式。
 - 运行身份：**root**（创建 TUN、设置路由、开启 IPv4 forwarding、配置防火墙）。root 权限风险见第 9 节。
+- **数据目录**：OpenWrt 的 `/var` 指向 tmpfs，网关默认数据目录使用 `/etc/gullix/data`（身份 `config/core.ini`、账号凭据、网关设置与日志），避免重启丢失；普通 Linux 网关也使用同一持久默认值，可用 `--data-dir` 覆盖。已有 UCI 中的 `service.data_dir` 会被保留；升级旧安装时不会自动迁移已有数据。
+
 - Web 控制台只监听 `127.0.0.1:8787`；如需远程访问请通过 SSH 端口转发，不要直接暴露到 WAN。
 
 ## 4. 打包与安装
@@ -134,16 +136,16 @@ config gateway 'gateway'
     option auto_route '1'
 config service 'service'
     option prefix '/opt/gullix'
-    option data_dir '/var/lib/gullix'
+    option data_dir '/etc/gullix/data'
     option web_enabled '0'
     option web_listen '127.0.0.1:8787'
 ```
 
-默认参数：`--prefix /opt/gullix`、`--data-dir /var/lib/gullix`、`--gullix-subnet 10.240.0.0/16`（核心从 `10.240.0.0/16` 中分配 `/24` 虚拟池）、`--lan-if br-lan`。安装脚本会：
+默认参数：`--prefix /opt/gullix`、`--data-dir /etc/gullix/data`、`--gullix-subnet 10.240.0.0/16`（核心从 `10.240.0.0/16` 中分配 `/24` 虚拟池）、`--lan-if br-lan`。安装脚本会：
 
 1. 校验传入二进制为静态 ELF 且架构匹配；校验依赖 `/dev/net/tun`、`ip`（缺失时给出 opkg 安装提示并失败）；检查可选 CA 包（缺失只警告）。
 2. 安装 `gullix-core`、`gullix-init` 及可选的 `gullix-web`/`gullix-tui` 到 `/opt/gullix`（原子替换，更新安装时先停止 procd 服务）。
-3. 仅在 `/var/lib/gullix/config/core.ini` 不存在时运行 `gullix-init --dir /var/lib/gullix [--name NAME]` 初始化身份；**已有身份绝不覆盖**。
+3. 仅在 `/etc/gullix/data/config/core.ini` 不存在时运行 `gullix-init --dir /etc/gullix/data [--name NAME]` 初始化身份；**已有身份绝不覆盖**。
 4. 写入 `/etc/gullix/gateway.conf` 与 `/etc/config/gullix`（UCI，保留已有用户设置；权限 644，不含任何密钥）。
 5. 安装 `/usr/sbin/gullix-gateway-sync`、`/usr/lib/gullix/{gateway-common.sh,gullix-gateway.nft}`；安装 `/etc/init.d/gullix-core`（procd），启用并启动；指定 `--web` 时生成 600 权限的随机 Web 管理员口令文件（只打印路径，不回显口令）并安装/启用 `/etc/init.d/gullix-web`。
 6. 指定 `--gateway` 时写入多网段 nft 集合与 `/etc/sysctl.d/99-gullix-gateway.conf`，立即开启 `net.ipv4.ip_forward=1` 并 reload fw4（备份/失败回滚见第 5 节）；`--no-gateway`/卸载清空共享 LAN 并移除规则（保留 `auto_route` 偏好与数据目录）。
@@ -153,8 +155,8 @@ config service 'service'
 ```sh
 # 使用自建 HTTPS 激活服务时先设置地址（不要写真实 Key 到文档/仓库）
 export GULLIX_PORTAL_URL=https://active.lt12138.top
-gullix-init --dir /var/lib/gullix --account activate
-# 按提示从标准输入提供激活 Key；或使用 gullix-tui --data-dir /var/lib/gullix 在界面中操作
+gullix-init --dir /etc/gullix/data --account activate
+# 按提示从标准输入提供激活 Key；或使用 gullix-tui --data-dir /etc/gullix/data 在界面中操作
 ```
 
 激活后在 TUI/Web 中与 A 建立信任/连接并确认双方开启 TUN。B 端许可 A 使用 TUN（跨 Key 必须显式授权）。
@@ -329,7 +331,7 @@ nft list chain inet fw4 gullix_gateway_srcnat   # 仅 --masquerade
 
 # 日志
 logread -e gullix-core
-ls -l /var/lib/gullix/logs/
+ls -l /etc/gullix/data/logs/
 ```
 
 ```sh
@@ -366,7 +368,7 @@ nc -vz 192.168.2.10 22
 ```sh
 # 卸载：停止/禁用并删除 procd 服务，移除 nft/sysctl 规则并 reload fw4，
 # 删除 /opt/gullix 下的本包二进制、/etc/gullix/gateway.conf 与 /etc/config/gullix；
-# 保留 /var/lib/gullix、Web 口令、日志与备份目录
+# 保留 /etc/gullix/data、Web 口令、日志与备份目录
 sh install.sh --uninstall
 
 # 明确同时删除数据目录（身份/口令/日志）：

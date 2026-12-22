@@ -26,7 +26,7 @@ sh "$SCRIPT_DIR/install.sh" --root "$TMP/root" --platform openwrt --arch amd64 -
 	--gateway --lan-cidr 192.168.2.0/24 --lan-cidr 192.168.10.0/24 --name P6Test >/dev/null
 [ -f "$TMP/root/etc/config/gullix" ] || fail "UCI config missing"
 [ "$(grep -c "list shared_lan" "$TMP/root/etc/config/gullix")" -eq 2 ] || fail "UCI list count"
-grep -q '"192.168.2.0/24", "192.168.10.0/24"' "$TMP/root/var/lib/gullix/config/gateway-settings.json" || fail "gateway settings multiple LAN"
+grep -q '"192.168.2.0/24", "192.168.10.0/24"' "$TMP/root/etc/gullix/data/config/gateway-settings.json" || fail "gateway settings multiple LAN"
 grep -q 'ip daddr { 192.168.2.0/24, 192.168.10.0/24 }' "$TMP/root/etc/nftables.d/gullix-gateway.nft" || fail "nft multi LAN set"
 grep -q 'ip daddr { 192.168.2.0/24, 192.168.10.0/24 }' "$TMP/root/etc/nftables.d/gullix-gateway.nft" || fail "nft multi LAN"
 ok "staging multi-LAN install"
@@ -42,12 +42,12 @@ ok "reject overlapping CIDRs"
 sed -i "s/option auto_route '1'/option auto_route '0'/" "$TMP/root/etc/config/gullix"
 sh "$SCRIPT_DIR/install.sh" --root "$TMP/root" --platform openwrt --arch amd64 --bundle "$TMP/bin" >/dev/null
 grep -q "option auto_route '0'" "$TMP/root/etc/config/gullix" || fail "auto_route not preserved"
-grep -q '"auto_route":false' "$TMP/root/var/lib/gullix/config/gateway-settings.json" || fail "settings auto_route not preserved"
+grep -q '"auto_route":false' "$TMP/root/etc/gullix/data/config/gateway-settings.json" || fail "settings auto_route not preserved"
 ok "update preserves UCI auto_route"
 
 # Installed sync helper works using its installed relative library/template.
 sh "$TMP/root/usr/sbin/gullix-gateway-sync" --root "$TMP/root" --platform openwrt --no-restart >/dev/null
-grep -q '"shared_lans":\[ "192.168.2.0/24", "192.168.10.0/24"\]' "$TMP/root/var/lib/gullix/config/gateway-settings.json" || fail "installed sync helper settings"
+grep -q '"shared_lans":\[ "192.168.2.0/24", "192.168.10.0/24"\]' "$TMP/root/etc/gullix/data/config/gateway-settings.json" || fail "installed sync helper settings"
 if command -v nft >/dev/null 2>&1; then
 	{ printf 'table inet fw4_probe {\n'; cat "$TMP/root/etc/nftables.d/gullix-gateway.nft"; printf '}\n'; } > "$TMP/check.nft"
 	nft -c -f "$TMP/check.nft" || fail "nft syntax"
@@ -59,11 +59,11 @@ sed -i "s/^LAN_CIDRS=.*/LAN_CIDRS='192.168.2.0\/24'/" "$TMP/root/etc/gullix/gate
 sed -i "s/^LAN_CIDR=.*/LAN_CIDR='192.168.2.0\/24'/" "$TMP/root/etc/gullix/gateway.conf"
 sh "$TMP/root/usr/sbin/gullix-gateway-sync" --root "$TMP/root" --platform openwrt --from-conf --no-restart >/dev/null
 grep -q "list shared_lan '192.168.2.0/24'" "$TMP/root/etc/config/gullix" || fail "from-conf did not update UCI"
-grep -q '"shared_lans":\[ "192.168.2.0/24"\]' "$TMP/root/var/lib/gullix/config/gateway-settings.json" || fail "from-conf settings not updated"
+grep -q '"shared_lans":\[ "192.168.2.0/24"\]' "$TMP/root/etc/gullix/data/config/gateway-settings.json" || fail "from-conf settings not updated"
 ok "from-conf sync updates UCI/settings"
 
 sh "$SCRIPT_DIR/install.sh" --root "$TMP/root" --platform openwrt --arch amd64 --bundle "$TMP/bin" --no-gateway >/dev/null
-grep -q '"shared_lans":\[\]' "$TMP/root/var/lib/gullix/config/gateway-settings.json" || fail "no-gateway did not clear shared_lans"
+grep -q '"shared_lans":\[\]' "$TMP/root/etc/gullix/data/config/gateway-settings.json" || fail "no-gateway did not clear shared_lans"
 [ ! -e "$TMP/root/etc/nftables.d/gullix-gateway.nft" ] || fail "no-gateway left nft"
 ok "no-gateway clears rules"
 
@@ -77,7 +77,7 @@ gzip -t "$IPK" || fail "ipk is not a gzip archive"
 ok "ipk gzip-tar archive"
 
 sh "$SCRIPT_DIR/install.sh" --root "$TMP/root" --platform openwrt --arch amd64 --bundle "$TMP/bin" --uninstall >/dev/null
-[ -d "$TMP/root/var/lib/gullix" ] || fail "uninstall removed data"
+[ -d "$TMP/root/etc/gullix/data" ] || fail "uninstall removed data"
 [ ! -e "$TMP/root/etc/config/gullix" ] || fail "uninstall left UCI config"
 ok "uninstall preserves data"
 

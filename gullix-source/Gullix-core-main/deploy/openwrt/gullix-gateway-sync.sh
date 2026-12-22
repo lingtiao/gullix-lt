@@ -42,8 +42,8 @@ tp() { if [ "$ROOT" = "/" ]; then printf '%s' "$1"; else printf '%s%s' "$ROOT" "
 
 CONF=$(tp /etc/gullix/gateway.conf)
 UCI_FILE=$(tp /etc/config/gullix)
-SETTINGS_FILE=$(tp /var/lib/gullix/config/gateway-settings.json)
-DATA_DIR=/var/lib/gullix
+SETTINGS_FILE=$(tp /etc/gullix/data/config/gateway-settings.json)
+DATA_DIR=/etc/gullix/data
 PREFIX=/opt/gullix
 WEB_LISTEN=127.0.0.1:8787
 LAN_IF=br-lan

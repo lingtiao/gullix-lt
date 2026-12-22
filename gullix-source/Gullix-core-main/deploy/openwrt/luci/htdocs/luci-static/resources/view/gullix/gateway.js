@@ -63,7 +63,7 @@ return view.extend({
 		o.default = '/opt/gullix';
 		o = service.option(form.Value, 'data_dir', _('Data directory'));
 		o.datatype = 'string';
-		o.default = '/var/lib/gullix';
+		o.default = '/etc/gullix/data';
 		o = service.option(form.Flag, 'web_enabled', _('Enable loopback Web console'));
 		o.default = '0';
 		o = service.option(form.Value, 'web_listen', _('Web listen address'));

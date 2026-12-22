@@ -492,7 +492,7 @@ A 访问 C 的地址是 C 的局域网 IP `192.168.2.10`；C 的回包发给默�
 | 激活/HTTPS | 使用自建激活服务时安装 `ca-bundle`；激活 Key 不在安装脚本、文档或命令行中硬编码 |
 | 运行身份 | root（创建 TUN、修改路由、IPv4 forwarding 与防火墙） |
 | 服务管理 | OpenWrt procd：`/etc/init.d/gullix-core`（`USE_PROCD=1`，`--data-dir ... --no-pause`，禁止 `--managed`，`respawn 3600 5 10`）；可选 `/etc/init.d/gullix-web`（`127.0.0.1:8787`、`--no-core-autostart`，关闭/重启不影响核心） |
-| 安装/数据目录 | 默认 `/opt/gullix` 与 `/var/lib/gullix`（`--prefix`/`--data-dir` 可配）；已有身份/Web 口令不覆盖 |
+| 安装/数据目录 | 默认 `/opt/gullix` 与 `/etc/gullix/data`（`--prefix`/`--data-dir` 可配；OpenWrt `/var` 为 tmpfs，不能用 `/var/lib/gullix` 持久化）；已有身份/Web 口令不覆盖 |
 | 打包 | `deploy/openwrt/build-package.sh` 生成 `Gullix-Gateway-<ver>-openwrt-<arch>.tar.gz`（含二进制与部署文件） |
 | 文档 | `deploy/openwrt/README.md`（安装/依赖/procd/防火墙/MSS/验证/卸载/升级/客户端路由/普通 Linux/已知限制） |
 

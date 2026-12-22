@@ -107,7 +107,7 @@ cat > "$TMP/control/postinst" <<'POST'
 # Preserve an existing identity/config; never create an identity automatically.
 chmod 755 /usr/sbin/gullix-gateway-sync 2>/dev/null || true
 chmod 644 /usr/lib/gullix/gateway-common.sh /usr/lib/gullix/gullix-gateway.nft 2>/dev/null || true
-if [ -f /var/lib/gullix/config/core.ini ]; then
+if [ -f /etc/gullix/data/config/core.ini ] || [ -f /var/lib/gullix/config/core.ini ]; then
   [ -x /etc/init.d/gullix-core ] && /etc/init.d/gullix-core enable >/dev/null 2>&1 || true
 fi
 # Preserve legacy P4 gateway.conf installs: if the UCI file is still the

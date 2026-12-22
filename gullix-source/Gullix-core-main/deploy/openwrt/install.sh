@@ -8,7 +8,7 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
 # ---- defaults (overridden by existing /etc/gullix/gateway.conf and CLI) ----
 PREFIX=/opt/gullix
-DATA_DIR=/var/lib/gullix
+DATA_DIR=/etc/gullix/data
 WEB_LISTEN=127.0.0.1:8787
 LAN_IF=br-lan
 LAN_CIDR=
@@ -62,7 +62,7 @@ Usage:
 
 Core options:
   --prefix DIR           Binary install directory (default /opt/gullix)
-  --data-dir DIR         Device data directory (default /var/lib/gullix)
+  --data-dir DIR         Device data directory (default /etc/gullix/data)
   --name NAME            Device name used only when initializing a new identity
   --arch ARCH            amd64 | arm64 | armv7 (default: detect uname -m)
   --bundle DIR           Directory containing gullix-core / gullix-init

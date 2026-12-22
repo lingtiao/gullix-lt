@@ -9,6 +9,7 @@ config gateway 'gateway'
 
 config service 'service'
 	option prefix '/opt/gullix'
-	option data_dir '/var/lib/gullix'
+	# OpenWrt /var is tmpfs; keep identity and gateway settings on overlay.
+	option data_dir '/etc/gullix/data'
 	option web_enabled '0'
 	option web_listen '127.0.0.1:8787'
