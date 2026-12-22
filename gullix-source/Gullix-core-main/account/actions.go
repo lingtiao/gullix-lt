@@ -37,6 +37,14 @@ type ActionRequest struct {
 	Payload   map[string]any `json:"payload"`
 }
 
+// ClientForDir resolves the account service URL for a data directory:
+// an explicit override, then config/account-service-url, then DefaultClient.
+// Embedded runtimes (notably the iOS extension) cannot rely on a launcher
+// injecting GULLIX_PORTAL_URL, so core-side account refreshes must use this.
+func ClientForDir(dir string) (*Client, error) {
+	return clientForDir(dir, "")
+}
+
 func clientForDir(dir, override string) (*Client, error) {
 	base := strings.TrimSpace(override)
 	if base == "" {

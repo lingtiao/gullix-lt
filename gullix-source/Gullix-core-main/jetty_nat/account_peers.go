@@ -23,7 +23,7 @@ type accountPeerSync struct {
 
 // RefreshAccountPeers maintains account trust independently of the manual whitelist.
 func (a *AppConfig) RefreshAccountPeers(ctx context.Context, dir string) {
-	client, err := account.DefaultClient()
+	client, err := account.ClientForDir(dir)
 	if err != nil {
 		return
 	}
