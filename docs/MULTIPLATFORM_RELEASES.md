@@ -22,7 +22,7 @@ Release 的标签提交运行 [`release.yml`](../.github/workflows/release.yml)�
 | Linux TUI 节点 | amd64、arm64、armv7、x86（32 位） | `.tar.gz`，amd64、arm64 和 x86 另有 `.deb`、`.rpm`、`.pkg.tar.zst` | 自动附到 Release |
 | Windows TUI | amd64、arm64、x86（32 位） | 安装 `.exe` | 自动附到 Release |
 | Docker TUI | amd64、arm64 | 镜像 `.tar.gz` | 自动附到 Release |
-| 全志 V3s 应用 | armv7 | BusyBox 节点 `.tar.gz`、opkg `.ipk`（修订号 `2`） | 通过 Cortex-A7 仿真验证后自动附到 Release |
+| 全志 V3s 应用 | armv7 | BusyBox 节点 `.tar.gz`、opkg `.ipk`（gzip tar，修订号 `2`） | 通过 Cortex-A7 仿真验证后自动附到 Release |
 | Android | arm64-v8a、x86_64 | 未签名的双架构 `.apk` | 从 Actions 的 `android-unsigned` 下载，使用发布密钥签名和验签后手动上传 |
 | 全志 V3s 内核 | armv7 | 内核和配套模块归档 | 手动运行 **Build and verify Gullix V3s updates**，上板验证后上传 |
 
@@ -240,8 +240,13 @@ checksums. Linux deb/rpm/Arch assets keep `amd64`/`arm64` in their file names
 while package metadata uses native names (`x86_64`/`aarch64` for RPM and Arch).
 Desktop applications, headless nodes, distro packages and container archives
 have separate installation requirements. The `gullix` and `gullix-node`
-packages must not be installed together. The V3s opkg architecture is
-`v3s_armv7_glibc`; the package and tarball install the same ARMv7 runtime.
+packages must not be installed together. OpenWrt 25.12 and later use apk/`.apk`; earlier OpenWrt releases use
+opkg/`.ipk`. Both packages are built from the same static binaries.
+
+The V3s opkg architecture is
+`v3s_armv7_glibc`; its `.ipk` is an OpenWrt-style gzip-compressed tar archive
+(not a Debian ar archive), and the package and tarball install the same ARMv7
+runtime.
 
 `scripts/build-image-registry.py` in the website module generates a read-only
 OCI registry from verified Buildx archives. Its server and image references are

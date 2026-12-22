@@ -69,6 +69,7 @@ attach_package gullix-v3s-application "Gullix-V3S-$RELEASE_VERSION-$OPKG_REVISIO
 for arch in amd64 arm64 armv7; do
   attach_package "openwrt-gateway-$arch" "Gullix-Gateway-$RELEASE_VERSION-openwrt-$arch.tar.gz"
   attach_package "openwrt-gateway-$arch" "Gullix-Gateway-$RELEASE_VERSION-openwrt-$arch.ipk"
+  attach_package "openwrt-gateway-apk" "Gullix-Gateway-$RELEASE_VERSION-openwrt-$arch.apk"
 done
 
 if [[ -d artifacts/android-unsigned ]]; then

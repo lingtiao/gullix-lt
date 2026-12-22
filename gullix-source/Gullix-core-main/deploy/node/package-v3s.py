@@ -18,16 +18,6 @@ def tar(entries):
     return output.getvalue()
 
 
-def ar(entries):
-    output = bytearray(b'!<arch>\n')
-    for name, data in entries:
-        header = f'{name + "/":<16}{0:<12}{0:<6}{0:<6}{"100644":<8}{len(data):<10}`\n'
-        output.extend(header.encode('ascii'))
-        output.extend(data)
-        if len(data) % 2:
-            output.extend(b'\n')
-    return output
-
 
 def build(source, version, destination):
     binaries = [(source / name) for name in ('gullix-core', 'gullix-init', 'gullix-tui', 'gullix-web')]
@@ -59,16 +49,25 @@ set -eu
 [ -z "${IPKG_INSTROOT:-}" ] || exit 0
 if [ -x /etc/init.d/S95gullix ]; then /etc/init.d/S95gullix stop; fi
 '''
-    entries = [('usr/local/bin/' + p.name, p.read_bytes(), 0o755) for p in binaries]
+    entries = [('./usr/local/bin/' + p.name, p.read_bytes(), 0o755) for p in binaries]
     entries.extend([
-        ('etc/init.d/S95gullix', (source / 'S95gullix').read_bytes(), 0o755),
-        ('usr/share/doc/gullix-v3s/README.md', (source / 'README.md').read_bytes(), 0o644),
-        ('usr/share/doc/gullix-v3s/LICENSE', (source / 'LICENSE').read_bytes(), 0o644),
+        ('./etc/init.d/S95gullix', (source / 'S95gullix').read_bytes(), 0o755),
+        ('./usr/share/doc/gullix-v3s/README.md', (source / 'README.md').read_bytes(), 0o644),
+        ('./usr/share/doc/gullix-v3s/LICENSE', (source / 'LICENSE').read_bytes(), 0o644),
     ])
-    archive = ar([
-        ('debian-binary', b'2.0\n'),
-        ('control.tar.gz', tar([('control', control, 0o644), ('postinst', postinst, 0o755), ('prerm', prerm, 0o755), ('preinst', prerm, 0o755)])),
-        ('data.tar.gz', tar(entries)),
+    control_tar = tar([
+        ('./control', control, 0o644),
+        ('./postinst', postinst, 0o755),
+        ('./prerm', prerm, 0o755),
+        ('./preinst', prerm, 0o755),
+    ])
+    data_tar = tar(entries)
+    # OpenWrt/Buildroot opkg packages are gzip-compressed tar archives, not
+    # Debian ar archives (real OpenWrt opkg rejects ar as malformed).
+    archive = tar([
+        ('./debian-binary', b'2.0\n', 0o644),
+        ('./data.tar.gz', data_tar, 0o644),
+        ('./control.tar.gz', control_tar, 0o644),
     ])
     destination.write_bytes(archive)
     print(destination, len(archive), hashlib.sha256(archive).hexdigest())

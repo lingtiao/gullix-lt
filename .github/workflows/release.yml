@@ -577,3 +577,57 @@ jobs:
             ${{ runner.temp }}/openwrt-packages-${{ matrix.arch }}/Gullix-Gateway-*-openwrt-${{ matrix.arch }}.ipk
           if-no-files-found: error
           retention-days: 30
+
+  openwrt-apk:
+    if: inputs.component == 'all' || inputs.component == 'openwrt'
+    needs: openwrt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: openwrt-gateway-*
+          path: openwrt-packages
+      - name: Install OpenWrt 25.12 apk host tool
+        run: |
+          set -euo pipefail
+          if ! command -v zstd >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq zstd
+          fi
+          sdk_url="https://downloads.openwrt.org/releases/25.12.7/targets/x86/64/openwrt-sdk-25.12.7-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst"
+          mkdir -p "$RUNNER_TEMP/openwrt-sdk"
+          curl -fsSL --retry 2 "$sdk_url" | tar --zstd -xf - -C "$RUNNER_TEMP/openwrt-sdk"
+          sdk=$(find "$RUNNER_TEMP/openwrt-sdk" -mindepth 1 -maxdepth 1 -type d -name 'openwrt-sdk-*' | head -1)
+          test -n "$sdk"
+          test -x "$sdk/staging_dir/host/bin/apk"
+          echo "APK_TOOL=$sdk/staging_dir/host/bin/apk" >> "$GITHUB_ENV"
+      - name: Build OpenWrt 25.12 .apk packages
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          set -euo pipefail
+          version="$RELEASE_VERSION"
+          if [[ -z "$version" ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          fi
+          [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          out="$RUNNER_TEMP/openwrt-apk"
+          mkdir -p "$out"
+          for arch in amd64 arm64 armv7; do
+            ipk=$(find "openwrt-packages/openwrt-gateway-$arch" -type f -name "Gullix-Gateway-*-openwrt-$arch.ipk" -print -quit)
+            test -n "$ipk"
+            sh gullix-source/Gullix-core-main/deploy/openwrt/build-apk.sh \
+              --ipk "$ipk" --version "$version" --release 1 --arch "$arch" \
+              --out-dir "$out" --apk-tool "$APK_TOOL"
+          done
+          ls -l "$out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openwrt-gateway-apk
+          path: ${{ runner.temp }}/openwrt-apk/Gullix-Gateway-*-openwrt-*.apk
+          if-no-files-found: error
+          retention-days: 30

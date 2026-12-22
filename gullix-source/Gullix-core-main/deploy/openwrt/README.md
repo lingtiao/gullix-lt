@@ -68,10 +68,12 @@ P4 Phase 1 对 `tun/OpenTun_linux.go` 做了最小修复：传给 `OpenTun/OpenP
   - `ip-full` 或 `iproute2`（`ip` 命令；TUN 配置/路由需要）
   - `firewall4` / fw4（nftables；OpenWrt 22.03+ 默认）
   - 使用 HTTPS 激活服务时：`ca-bundle`
-  - 建议安装：`opkg update && opkg install kmod-tun ip-full ca-bundle`
+  - 建议安装（OpenWrt 24.10 及更早，opkg）：`opkg update && opkg install kmod-tun ip-full ca-bundle`
+  - 使用 LuCI 或 Web 控制台时安装 `luci`（24.10 及更早）或 `luci-base`/`luci`（25.12+）。
+  - OpenWrt 25.12+ 使用 apk 包管理器：`apk update && apk add kmod-tun ip-full ca-bundle luci`
 - **普通 Linux 依赖**：`/dev/net/tun`、`iproute2`、`nftables`；服务管理需自行使用 systemd 或其他方式。
 - 运行身份：**root**（创建 TUN、设置路由、开启 IPv4 forwarding、配置防火墙）。root 权限风险见第 9 节。
-- **数据目录**：OpenWrt 的 `/var` 指向 tmpfs，网关默认数据目录使用 `/etc/gullix/data`（身份 `config/core.ini`、账号凭据、网关设置与日志），避免重启丢失；普通 Linux 网关也使用同一持久默认值，可用 `--data-dir` 覆盖。已有 UCI 中的 `service.data_dir` 会被保留；升级旧安装时不会自动迁移已有数据。
+- **数据目录**：OpenWrt 的 `/var` 指向 tmpfs，网关默认数据目录使用 `/etc/gullix/data`（身份 `config/core.ini`、账号凭据、网关设置与日志），避免重启丢失；普通 Linux 网关也使用同一持久默认值，可用 `--data-dir` 覆盖。已有 UCI 中的自定义 `service.data_dir` 会被保留；若旧 UCI 仍为 `/var/lib/gullix`，安装脚本与包 postinst 会迁移到 `/etc/gullix/data` 并更新 UCI（显式 `--data-dir` 除外）。
 
 - Web 控制台只监听 `127.0.0.1:8787`；如需远程访问请通过 SSH 端口转发，不要直接暴露到 WAN。
 
@@ -97,7 +99,19 @@ sh build-ipk.sh --bin-dir /opt/build/out --version 0.7.5 --arch amd64 --out-dir 
 # 可用 --opkg-arch 覆盖为目标固件架构。
 ```
 
-OpenWrt SDK 包定义见 `Makefile`；将本目录作为包目录并把 `GULLIX_BIN_DIR` 指到对应架构的静态二进制目录（或直接用上面的 `.ipk`）。该 Makefile 使用外部预编译二进制，不在 SDK 内编译 Go 源码，因此没有在本机/真实 OpenWrt SDK 内执行完整 SDK 构建。
+OpenWrt 25.12+ 使用 apk 包管理器，需要同名 `.apk` 资产（Gullix 不内置签名，安装本地产物需 `--allow-untrusted`）：
+
+```sh
+# 需要 OpenWrt 25.12 SDK 的 staging_dir/host/bin/apk（带 mkpkg 命令）
+sh build-apk.sh --ipk /opt/build/out/Gullix-Gateway-0.7.5-openwrt-amd64.ipk \
+  --version 0.7.5 --arch amd64 --out-dir /opt/build/out \
+  --apk-tool /path/to/openwrt-sdk/staging_dir/host/bin/apk
+# 输出 Gullix-Gateway-0.7.5-openwrt-amd64.apk
+```
+
+`build-apk.sh` 复用 `build-ipk.sh` 生成的 payload/control，按 OpenWrt 25.12 的 apk-tools v3 ADB 格式打包；`build-ipk.sh` 仍用于 OpenWrt 24.10 及更早的 opkg。
+
+OpenWrt SDK 包定义见 `Makefile`；将本目录作为包目录并把 `GULLIX_BIN_DIR` 指到对应架构的静态二进制目录（或直接用上面的 `.ipk`）。该 Makefile 使用外部预编译二进制，不在 SDK 内编译 Go 源码；流式 `apk` 打包使用 `build-apk.sh` 更直接。
 
 ### 4.2 OpenWrt 安装
 
@@ -160,6 +174,12 @@ gullix-init --dir /etc/gullix/data --account activate
 ```
 
 激活后在 TUI/Web 中与 A 建立信任/连接并确认双方开启 TUN。B 端许可 A 使用 TUN（跨 Key 必须显式授权）。
+
+### 4.2.1 使用 opkg / apk 安装
+
+- OpenWrt 24.10 及更早（opkg）：下载 `Gullix-Gateway-<ver>-openwrt-<arch>.ipk` 后执行 `opkg update && opkg install /tmp/Gullix-Gateway-<ver>-openwrt-<arch>.ipk`。
+- OpenWrt 25.12+（apk）：下载同名 `.apk` 后执行 `apk update && apk add --allow-untrusted /tmp/Gullix-Gateway-<ver>-openwrt-<arch>.apk`（本地产物未签名；如使用自有签名请按固件信任链配置）。
+- 安装包只安装二进制、procd 服务、UCI/LuCI 和同步助手，**不会初始化身份、激活账号或自动开启网关**；之后按第 4.2 节使用 `gullix-init` 和 UCI/LuCI 配置。
 
 ### 4.3 普通 Linux 网关
 

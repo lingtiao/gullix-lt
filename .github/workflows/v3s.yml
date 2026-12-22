@@ -58,9 +58,11 @@ jobs:
           ipk="$packages/gullix-v3s_${TUI_VERSION}-${OPKG_REVISION}_v3s_armv7_glibc.ipk"
           mkdir "$runtime"
           (cd "$packages" && sha256sum -c ./*.sha256)
-          ar p "$ipk" control.tar.gz | tar -xzO control > "$runtime/control"
-          grep -Fx "Version: $TUI_VERSION-$OPKG_REVISION" "$runtime/control"
-          ar p "$ipk" data.tar.gz | tar -xzf - -C "$runtime"
+          mkdir -p "$runtime/ipk"
+          tar -xzf "$ipk" -C "$runtime/ipk"
+          tar -xzf "$runtime/ipk/control.tar.gz" -C "$runtime/ipk"
+          grep -Fx "Version: $TUI_VERSION-$OPKG_REVISION" "$runtime/ipk/control"
+          tar -xzf "$runtime/ipk/data.tar.gz" -C "$runtime"
           bin="$runtime/usr/local/bin"
           for program in gullix-core gullix-init gullix-tui; do
             cmp "$bin/$program" "$staged/$program"

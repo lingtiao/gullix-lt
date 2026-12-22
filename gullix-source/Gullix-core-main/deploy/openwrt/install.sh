@@ -740,6 +740,20 @@ if [ "$ROOT" = "/" ] && [ "$PLATFORM" = "openwrt" ]; then
 	fi
 fi
 
+# OpenWrt /var is tmpfs: migrate the old default data directory to the
+# persistent /etc/gullix/data when no explicit --data-dir was requested.
+if [ "$PLATFORM" = "openwrt" ] && [ -z "$ARG_DATA_DIR" ] && [ "$DATA_DIR" = "/var/lib/gullix" ]; then
+	legacy_dir="$(tp /var/lib/gullix)"
+	new_dir="$(tp /etc/gullix/data)"
+	if [ -d "$legacy_dir" ] && [ ! -f "$new_dir/config/core.ini" ]; then
+		mkdir -p "$new_dir" || die "无法创建持久数据目录: $new_dir"
+		cp -a "$legacy_dir/." "$new_dir/" || die "无法迁移旧数据目录 $legacy_dir"
+		chmod 700 "$new_dir" "$new_dir/logs" 2>/dev/null || true
+	fi
+	DATA_DIR=/etc/gullix/data
+	info "已迁移 OpenWrt 数据目录: /var/lib/gullix -> /etc/gullix/data"
+fi
+
 # ---- directories and binaries ----
 mkdir -p "$(tp "$PREFIX")" "$(tp "$DATA_DIR")" "$(tp "$DATA_DIR/config")" "$(tp "$DATA_DIR/logs")"
 chmod 700 "$(tp "$DATA_DIR")" "$(tp "$DATA_DIR/logs")"

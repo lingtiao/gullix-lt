@@ -76,6 +76,18 @@ tar -tzf "$IPK" | grep -qx './debian-binary' || fail "ipk debian-binary missing"
 gzip -t "$IPK" || fail "ipk is not a gzip archive"
 ok "ipk gzip-tar archive"
 
+# Simulate a pre-persistence OpenWrt install with UCI data_dir=/var/lib/gullix.
+mkdir -p "$TMP/legacyroot"
+sh "$SCRIPT_DIR/install.sh" --root "$TMP/legacyroot" --platform openwrt --arch amd64 --bundle "$TMP/bin" \
+	--data-dir /var/lib/gullix --gateway --lan-cidr 192.168.2.0/24 >/dev/null
+echo legacy-marker > "$TMP/legacyroot/var/lib/gullix/legacy-marker"
+sh "$SCRIPT_DIR/install.sh" --root "$TMP/legacyroot" --platform openwrt --arch amd64 --bundle "$TMP/bin" \
+	--gateway --lan-cidr 192.168.2.0/24 >/dev/null
+[ -f "$TMP/legacyroot/etc/gullix/data/config/core.ini" ] || fail "legacy OpenWrt data not migrated"
+[ -f "$TMP/legacyroot/etc/gullix/data/legacy-marker" ] || fail "legacy marker not migrated"
+grep -q "option data_dir '/etc/gullix/data'" "$TMP/legacyroot/etc/config/gullix" || fail "legacy UCI data_dir not updated"
+ok "legacy /var/lib/gullix migrated to /etc/gullix/data"
+
 sh "$SCRIPT_DIR/install.sh" --root "$TMP/root" --platform openwrt --arch amd64 --bundle "$TMP/bin" --uninstall >/dev/null
 [ -d "$TMP/root/etc/gullix/data" ] || fail "uninstall removed data"
 [ ! -e "$TMP/root/etc/config/gullix" ] || fail "uninstall left UCI config"

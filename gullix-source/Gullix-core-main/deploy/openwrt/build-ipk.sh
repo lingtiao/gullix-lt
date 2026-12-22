@@ -107,6 +107,24 @@ cat > "$TMP/control/postinst" <<'POST'
 # Preserve an existing identity/config; never create an identity automatically.
 chmod 755 /usr/sbin/gullix-gateway-sync 2>/dev/null || true
 chmod 644 /usr/lib/gullix/gateway-common.sh /usr/lib/gullix/gullix-gateway.nft 2>/dev/null || true
+# OpenWrt /var is tmpfs. Migrate the old default data directory once when
+# upgrading an installation whose UCI still points at /var/lib/gullix.
+migrate_legacy_data_dir() {
+  legacy=/var/lib/gullix
+  target=/etc/gullix/data
+  [ -f /etc/config/gullix ] || return 0
+  grep -Eq "option[[:space:]]+data_dir[[:space:]]+['\"]/var/lib/gullix['\"]" /etc/config/gullix 2>/dev/null || return 0
+  if [ -d "$legacy" ] && [ ! -f "$target/config/core.ini" ]; then
+    mkdir -p "$target" || return 1
+    cp -a "$legacy/." "$target/" || return 1
+    chmod 700 "$target" "$target/logs" 2>/dev/null || true
+  fi
+  command -v uci >/dev/null 2>&1 || return 1
+  uci set gullix.service.data_dir='/etc/gullix/data' && uci commit gullix
+}
+if ! migrate_legacy_data_dir; then
+  echo 'gullix-gateway: legacy /var/lib/gullix migration failed; keeping existing configuration' >&2
+fi
 if [ -f /etc/gullix/data/config/core.ini ] || [ -f /var/lib/gullix/config/core.ini ]; then
   [ -x /etc/init.d/gullix-core ] && /etc/init.d/gullix-core enable >/dev/null 2>&1 || true
 fi
