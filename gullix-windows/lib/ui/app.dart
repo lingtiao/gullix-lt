@@ -19,6 +19,7 @@ part 'network_map.dart';
 part 'connection_approval.dart';
 part 'peer_permissions.dart';
 part 'friend_dialogs.dart';
+part 'tun_direct.dart';
 
 const blue = Color(0xFF3778EE), green = Color(0xFF23A77C);
 
@@ -57,14 +58,22 @@ class _GullixShellState extends State<GullixShell> {
   bool _routeStatusReloadQueued = false;
   bool _routeStatusStarted = false;
   bool _routeSectionConnected = false;
+  TunDirectStatus? _tunDirectStatus;
+  Object? _tunDirectError;
+  bool _tunDirectInFlight = false;
+  bool _tunDirectReloadQueued = false;
+  bool _tunDirectStarted = false;
+  bool _tunDirectConnected = false;
 
   @override
   void initState() {
     super.initState();
     _routeSectionConnected = c.connected;
+    _tunDirectConnected = c.connected;
     c.addListener(_scheduleConnectionRequest);
     c.addListener(_scheduleCoreStartupDialog);
     c.addListener(_handleRouteStatusChange);
+    c.addListener(_handleTunDirectChange);
     _scheduleConnectionRequest();
     _scheduleCoreStartupDialog();
   }
@@ -84,15 +93,23 @@ class _GullixShellState extends State<GullixShell> {
     oldWidget.controller.removeListener(_scheduleConnectionRequest);
     oldWidget.controller.removeListener(_scheduleCoreStartupDialog);
     oldWidget.controller.removeListener(_handleRouteStatusChange);
+    oldWidget.controller.removeListener(_handleTunDirectChange);
     c.addListener(_scheduleConnectionRequest);
     c.addListener(_scheduleCoreStartupDialog);
     c.addListener(_handleRouteStatusChange);
+    c.addListener(_handleTunDirectChange);
     _routeSectionConnected = c.connected;
     _routeStatus = null;
     _routeStatusError = null;
     _routeStatusInFlight = false;
     _routeStatusReloadQueued = false;
     _routeStatusStarted = false;
+    _tunDirectConnected = c.connected;
+    _tunDirectStatus = null;
+    _tunDirectError = null;
+    _tunDirectInFlight = false;
+    _tunDirectReloadQueued = false;
+    _tunDirectStarted = false;
     _scheduleConnectionRequest();
     _scheduleCoreStartupDialog();
   }
@@ -134,6 +151,7 @@ class _GullixShellState extends State<GullixShell> {
     c.removeListener(_scheduleConnectionRequest);
     c.removeListener(_scheduleCoreStartupDialog);
     c.removeListener(_handleRouteStatusChange);
+    c.removeListener(_handleTunDirectChange);
     search.dispose();
     super.dispose();
   }
@@ -148,6 +166,8 @@ class _GullixShellState extends State<GullixShell> {
     if (value == 3) {
       _routeStatusStarted = true;
       unawaited(_loadRouteStatus(showLoading: _routeStatus == null));
+      _tunDirectStarted = true;
+      unawaited(_loadTunDirectStatus(showLoading: _tunDirectStatus == null));
     }
   }
 

@@ -34,6 +34,8 @@ const (
 	CoreEngine_GetRouteSettings_FullMethodName           = "/JettyNat.CoreEngine/GetRouteSettings"
 	CoreEngine_SetRouteSettings_FullMethodName           = "/JettyNat.CoreEngine/SetRouteSettings"
 	CoreEngine_GetRouteStatus_FullMethodName             = "/JettyNat.CoreEngine/GetRouteStatus"
+	CoreEngine_GetTunDirectStatus_FullMethodName         = "/JettyNat.CoreEngine/GetTunDirectStatus"
+	CoreEngine_RepairTunDirect_FullMethodName            = "/JettyNat.CoreEngine/RepairTunDirect"
 	CoreEngine_GetViewInfo_FullMethodName                = "/JettyNat.CoreEngine/GetViewInfo"
 	CoreEngine_GetAllConnections_FullMethodName          = "/JettyNat.CoreEngine/GetAllConnections"
 	CoreEngine_GetOnForwardServers_FullMethodName        = "/JettyNat.CoreEngine/GetOnForwardServers"
@@ -84,6 +86,9 @@ type CoreEngineClient interface {
 	GetRouteSettings(ctx context.Context, in *NullRequest, opts ...grpc.CallOption) (*RouteSettings, error)
 	SetRouteSettings(ctx context.Context, in *RouteSettings, opts ...grpc.CallOption) (*BaseResponse, error)
 	GetRouteStatus(ctx context.Context, in *NullRequest, opts ...grpc.CallOption) (*RouteStatusResponse, error)
+	// Windows TUN 直连：查询/修复本产品或防火墙规则并诊断冲突（本地状态，不代表远端已验证）。
+	GetTunDirectStatus(ctx context.Context, in *NullRequest, opts ...grpc.CallOption) (*TunDirectStatusResponse, error)
+	RepairTunDirect(ctx context.Context, in *RepairTunDirectRequest, opts ...grpc.CallOption) (*RepairTunDirectResponse, error)
 	// 状态查询类
 	GetViewInfo(ctx context.Context, in *NullRequest, opts ...grpc.CallOption) (*GetViewInfoResponse, error)
 	GetAllConnections(ctx context.Context, in *GetAllConnectionsRequest, opts ...grpc.CallOption) (*GetAllConnectionsResponse, error)
@@ -272,6 +277,26 @@ func (c *coreEngineClient) GetRouteStatus(ctx context.Context, in *NullRequest, 
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(RouteStatusResponse)
 	err := c.cc.Invoke(ctx, CoreEngine_GetRouteStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *coreEngineClient) GetTunDirectStatus(ctx context.Context, in *NullRequest, opts ...grpc.CallOption) (*TunDirectStatusResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(TunDirectStatusResponse)
+	err := c.cc.Invoke(ctx, CoreEngine_GetTunDirectStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *coreEngineClient) RepairTunDirect(ctx context.Context, in *RepairTunDirectRequest, opts ...grpc.CallOption) (*RepairTunDirectResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RepairTunDirectResponse)
+	err := c.cc.Invoke(ctx, CoreEngine_RepairTunDirect_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -626,6 +651,9 @@ type CoreEngineServer interface {
 	GetRouteSettings(context.Context, *NullRequest) (*RouteSettings, error)
 	SetRouteSettings(context.Context, *RouteSettings) (*BaseResponse, error)
 	GetRouteStatus(context.Context, *NullRequest) (*RouteStatusResponse, error)
+	// Windows TUN 直连：查询/修复本产品或防火墙规则并诊断冲突（本地状态，不代表远端已验证）。
+	GetTunDirectStatus(context.Context, *NullRequest) (*TunDirectStatusResponse, error)
+	RepairTunDirect(context.Context, *RepairTunDirectRequest) (*RepairTunDirectResponse, error)
 	// 状态查询类
 	GetViewInfo(context.Context, *NullRequest) (*GetViewInfoResponse, error)
 	GetAllConnections(context.Context, *GetAllConnectionsRequest) (*GetAllConnectionsResponse, error)
@@ -714,6 +742,12 @@ func (UnimplementedCoreEngineServer) SetRouteSettings(context.Context, *RouteSet
 }
 func (UnimplementedCoreEngineServer) GetRouteStatus(context.Context, *NullRequest) (*RouteStatusResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetRouteStatus not implemented")
+}
+func (UnimplementedCoreEngineServer) GetTunDirectStatus(context.Context, *NullRequest) (*TunDirectStatusResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetTunDirectStatus not implemented")
+}
+func (UnimplementedCoreEngineServer) RepairTunDirect(context.Context, *RepairTunDirectRequest) (*RepairTunDirectResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RepairTunDirect not implemented")
 }
 func (UnimplementedCoreEngineServer) GetViewInfo(context.Context, *NullRequest) (*GetViewInfoResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetViewInfo not implemented")
@@ -1089,6 +1123,42 @@ func _CoreEngine_GetRouteStatus_Handler(srv interface{}, ctx context.Context, de
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(CoreEngineServer).GetRouteStatus(ctx, req.(*NullRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CoreEngine_GetTunDirectStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(NullRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CoreEngineServer).GetTunDirectStatus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CoreEngine_GetTunDirectStatus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CoreEngineServer).GetTunDirectStatus(ctx, req.(*NullRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CoreEngine_RepairTunDirect_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RepairTunDirectRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CoreEngineServer).RepairTunDirect(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CoreEngine_RepairTunDirect_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CoreEngineServer).RepairTunDirect(ctx, req.(*RepairTunDirectRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1642,6 +1712,14 @@ var CoreEngine_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetRouteStatus",
 			Handler:    _CoreEngine_GetRouteStatus_Handler,
+		},
+		{
+			MethodName: "GetTunDirectStatus",
+			Handler:    _CoreEngine_GetTunDirectStatus_Handler,
+		},
+		{
+			MethodName: "RepairTunDirect",
+			Handler:    _CoreEngine_RepairTunDirect_Handler,
 		},
 		{
 			MethodName: "GetViewInfo",

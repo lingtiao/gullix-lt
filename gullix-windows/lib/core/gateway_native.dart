@@ -1776,6 +1776,125 @@ class NativeGateway with LighthouseManagement implements CoreGateway {
     );
   }
 
+  TunDirectListener _mapTunDirectListener(rpc.TunDirectListener listener) =>
+      TunDirectListener(
+        protocol: listener.protocol,
+        address: listener.address,
+        port: listener.port,
+        processName: listener.processName,
+        processID: listener.processID,
+        loopbackOnly: listener.loopbackOnly,
+      );
+
+  TunDirectStatus _mapTunDirectStatus(rpc.TunDirectStatusResponse response) =>
+      TunDirectStatus(
+        platform: response.platform,
+        supported: response.supported,
+        tunEnabled: response.tunEnabled,
+        peers: [
+          for (final peer in response.peers)
+            TunDirectPeer(
+              peerName: peer.peerName,
+              interfaceName: peer.interface,
+              localIP: peer.localIP,
+              remoteIP: peer.remoteIP,
+              cidr: peer.cIDR,
+              active: peer.active,
+            ),
+        ],
+        rules: [
+          for (final rule in response.rules)
+            TunDirectRuleStatus(
+              name: rule.name,
+              displayName: rule.displayName,
+              protocol: rule.protocol,
+              localPort: rule.localPort,
+              remoteAddress: rule.remoteAddress,
+              state: rule.state,
+              detail: rule.detail,
+              exists: rule.exists,
+              enabled: rule.enabled,
+              matches: rule.matches,
+            ),
+        ],
+        ruleState: response.ruleState,
+        ruleDetail: response.ruleDetail,
+        blockConflicts: [
+          for (final conflict in response.blockConflicts)
+            TunDirectBlockConflict(
+              name: conflict.name,
+              displayName: conflict.displayName,
+              program: conflict.program,
+              protocol: conflict.protocol,
+              localPort: conflict.localPort,
+              remoteAddress: conflict.remoteAddress,
+              profile: conflict.profile,
+              enabled: conflict.enabled,
+              detail: conflict.detail,
+            ),
+        ],
+        loopbackListeners: [
+          for (final listener in response.loopbackListeners)
+            _mapTunDirectListener(listener),
+        ],
+        exposedListeners: [
+          for (final listener in response.exposedListeners)
+            _mapTunDirectListener(listener),
+        ],
+        state: response.state,
+        summary: response.summary,
+        checkedAt: response.checkedAt,
+        remoteVerified: response.remoteVerified,
+        notice: response.notice,
+      );
+
+  @override
+  Future<TunDirectStatus> tunDirectStatus() async {
+    try {
+      final response = await api.getTunDirectStatus(rpc.NullRequest());
+      return _mapTunDirectStatus(response);
+    } on GrpcError catch (e) {
+      if (e.code != StatusCode.unimplemented) rethrow;
+      return const TunDirectStatus(
+        state: 'unsupported',
+        ruleState: 'unsupported',
+        summary: '当前核心版本不支持 TUN 直连诊断，请更新核心',
+        coreUnsupported: true,
+      );
+    }
+  }
+
+  @override
+  Future<TunDirectRepairResult> repairTunDirect({
+    List<String> disableBlockRuleNames = const [],
+    bool confirmDisableBlockConflicts = false,
+  }) async {
+    try {
+      final response = await api.repairTunDirect(
+        rpc.RepairTunDirectRequest(
+          confirmDisableBlockConflicts: confirmDisableBlockConflicts,
+          disableBlockRuleNames: disableBlockRuleNames,
+        ),
+      );
+      return TunDirectRepairResult(
+        success: response.success,
+        message: response.message,
+        status: response.hasStatus()
+            ? _mapTunDirectStatus(response.status)
+            : null,
+        disabledBlockRules: [
+          for (final name in response.disabledBlockRules) name,
+        ],
+      );
+    } on GrpcError catch (e) {
+      if (e.code != StatusCode.unimplemented) rethrow;
+      return const TunDirectRepairResult(
+        success: false,
+        message: '当前核心版本不支持 TUN 直连规则修复，请更新核心',
+      );
+    }
+  }
+
   @override
   Future<void> respondToConnection(
     String id, {

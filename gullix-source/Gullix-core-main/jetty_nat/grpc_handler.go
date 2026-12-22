@@ -329,6 +329,7 @@ func (j *jettyControlServer) StartTunMode(ctx context.Context,
 	info.SetTun(Tun{
 		tunAddr:   ipAddr,
 		localAddr: gateway.String(),
+		CIDR:      cidr,
 		dev:       &dev,
 		stream:    stream,
 		ctx:       ctx2,

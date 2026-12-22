@@ -303,6 +303,80 @@ message PeerTraffic {
 
 message ForwardBlockedAddresses { repeated string Addresses = 1; }
 
+// TunDirectStatus reports the local Windows TUN direct-access state: product
+// owned firewall rules, loopback-only listeners, and enabled inbound Block
+// rules that override Allow rules. It is local rule state only and never
+// claims that a remote peer was tested.
+message TunDirectRuleStatus {
+  string Name = 1;
+  string DisplayName = 2;
+  string Protocol = 3;
+  string LocalPort = 4;
+  string RemoteAddress = 5;
+  // ok | missing | mismatch | disabled | error
+  string State = 6;
+  string Detail = 7;
+  bool Exists = 8;
+  bool Enabled = 9;
+  bool Matches = 10;
+}
+message TunDirectPeer {
+  string PeerName = 1;
+  string Interface = 2;
+  string LocalIP = 3;
+  string RemoteIP = 4;
+  string CIDR = 5;
+  bool Active = 6;
+}
+message TunDirectBlockConflict {
+  string Name = 1;
+  string DisplayName = 2;
+  string Program = 3;
+  string Protocol = 4;
+  string LocalPort = 5;
+  string RemoteAddress = 6;
+  string Profile = 7;
+  bool Enabled = 8;
+  string Detail = 9;
+}
+message TunDirectListener {
+  string Protocol = 1;
+  string Address = 2;
+  uint32 Port = 3;
+  string ProcessName = 4;
+  uint32 ProcessID = 5;
+  bool LoopbackOnly = 6;
+}
+message TunDirectStatusResponse {
+  string Platform = 1;
+  bool Supported = 2;
+  bool TunEnabled = 3;
+  repeated TunDirectPeer Peers = 4;
+  repeated TunDirectRuleStatus Rules = 5;
+  // active | degraded | inactive | stale | error | unsupported
+  string RuleState = 6;
+  string RuleDetail = 7;
+  repeated TunDirectBlockConflict BlockConflicts = 8;
+  repeated TunDirectListener LoopbackListeners = 9;
+  repeated TunDirectListener ExposedListeners = 10;
+  // ok | warning | error | inactive | unsupported
+  string State = 11;
+  string Summary = 12;
+  string CheckedAt = 13;
+  bool RemoteVerified = 14;
+  string Notice = 15;
+}
+message RepairTunDirectRequest {
+  bool ConfirmDisableBlockConflicts = 1;
+  repeated string DisableBlockRuleNames = 2;
+}
+message RepairTunDirectResponse {
+  bool Success = 1;
+  string Message = 2;
+  TunDirectStatusResponse Status = 3;
+  repeated string DisabledBlockRules = 4;
+}
+
 service CoreEngine {
   rpc GetPeerBlacklist(NullRequest) returns (PeerBlacklist);
   rpc SetPeerBlock(SetPeerBlockRequest) returns (BaseResponse);
@@ -319,6 +393,9 @@ service CoreEngine {
   rpc GetRouteSettings (NullRequest) returns (RouteSettings);
   rpc SetRouteSettings (RouteSettings) returns (BaseResponse);
   rpc GetRouteStatus (NullRequest) returns (RouteStatusResponse);
+  // Windows TUN 直连：查询/修复本产品或防火墙规则并诊断冲突（本地状态，不代表远端已验证）。
+  rpc GetTunDirectStatus (NullRequest) returns (TunDirectStatusResponse);
+  rpc RepairTunDirect (RepairTunDirectRequest) returns (RepairTunDirectResponse);
   // 状态查询类
   rpc GetViewInfo (NullRequest) returns (GetViewInfoResponse);
   rpc GetAllConnections (GetAllConnectionsRequest) returns (GetAllConnectionsResponse);

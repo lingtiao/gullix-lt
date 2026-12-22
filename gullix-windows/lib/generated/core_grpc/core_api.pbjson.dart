@@ -1133,3 +1133,223 @@ final $typed_data.Uint8List forwardBlockedAddressesDescriptor =
     $convert.base64Decode(
         'ChdGb3J3YXJkQmxvY2tlZEFkZHJlc3NlcxIcCglBZGRyZXNzZXMYASADKAlSCUFkZHJlc3Nlcw'
         '==');
+
+@$core.Deprecated('Use tunDirectRuleStatusDescriptor instead')
+const TunDirectRuleStatus$json = {
+  '1': 'TunDirectRuleStatus',
+  '2': [
+    {'1': 'Name', '3': 1, '4': 1, '5': 9, '10': 'Name'},
+    {'1': 'DisplayName', '3': 2, '4': 1, '5': 9, '10': 'DisplayName'},
+    {'1': 'Protocol', '3': 3, '4': 1, '5': 9, '10': 'Protocol'},
+    {'1': 'LocalPort', '3': 4, '4': 1, '5': 9, '10': 'LocalPort'},
+    {'1': 'RemoteAddress', '3': 5, '4': 1, '5': 9, '10': 'RemoteAddress'},
+    {'1': 'State', '3': 6, '4': 1, '5': 9, '10': 'State'},
+    {'1': 'Detail', '3': 7, '4': 1, '5': 9, '10': 'Detail'},
+    {'1': 'Exists', '3': 8, '4': 1, '5': 8, '10': 'Exists'},
+    {'1': 'Enabled', '3': 9, '4': 1, '5': 8, '10': 'Enabled'},
+    {'1': 'Matches', '3': 10, '4': 1, '5': 8, '10': 'Matches'},
+  ],
+};
+
+/// Descriptor for `TunDirectRuleStatus`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List tunDirectRuleStatusDescriptor = $convert.base64Decode(
+    'ChNUdW5EaXJlY3RSdWxlU3RhdHVzEhIKBE5hbWUYASABKAlSBE5hbWUSIAoLRGlzcGxheU5hbW'
+    'UYAiABKAlSC0Rpc3BsYXlOYW1lEhoKCFByb3RvY29sGAMgASgJUghQcm90b2NvbBIcCglMb2Nh'
+    'bFBvcnQYBCABKAlSCUxvY2FsUG9ydBIkCg1SZW1vdGVBZGRyZXNzGAUgASgJUg1SZW1vdGVBZG'
+    'RyZXNzEhQKBVN0YXRlGAYgASgJUgVTdGF0ZRIWCgZEZXRhaWwYByABKAlSBkRldGFpbBIWCgZF'
+    'eGlzdHMYCCABKAhSBkV4aXN0cxIYCgdFbmFibGVkGAkgASgIUgdFbmFibGVkEhgKB01hdGNoZX'
+    'MYCiABKAhSB01hdGNoZXM=');
+
+@$core.Deprecated('Use tunDirectPeerDescriptor instead')
+const TunDirectPeer$json = {
+  '1': 'TunDirectPeer',
+  '2': [
+    {'1': 'PeerName', '3': 1, '4': 1, '5': 9, '10': 'PeerName'},
+    {'1': 'Interface', '3': 2, '4': 1, '5': 9, '10': 'Interface'},
+    {'1': 'LocalIP', '3': 3, '4': 1, '5': 9, '10': 'LocalIP'},
+    {'1': 'RemoteIP', '3': 4, '4': 1, '5': 9, '10': 'RemoteIP'},
+    {'1': 'CIDR', '3': 5, '4': 1, '5': 9, '10': 'CIDR'},
+    {'1': 'Active', '3': 6, '4': 1, '5': 8, '10': 'Active'},
+  ],
+};
+
+/// Descriptor for `TunDirectPeer`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List tunDirectPeerDescriptor = $convert.base64Decode(
+    'Cg1UdW5EaXJlY3RQZWVyEhoKCFBlZXJOYW1lGAEgASgJUghQZWVyTmFtZRIcCglJbnRlcmZhY2'
+    'UYAiABKAlSCUludGVyZmFjZRIYCgdMb2NhbElQGAMgASgJUgdMb2NhbElQEhoKCFJlbW90ZUlQ'
+    'GAQgASgJUghSZW1vdGVJUBISCgRDSURSGAUgASgJUgRDSURSEhYKBkFjdGl2ZRgGIAEoCFIGQW'
+    'N0aXZl');
+
+@$core.Deprecated('Use tunDirectBlockConflictDescriptor instead')
+const TunDirectBlockConflict$json = {
+  '1': 'TunDirectBlockConflict',
+  '2': [
+    {'1': 'Name', '3': 1, '4': 1, '5': 9, '10': 'Name'},
+    {'1': 'DisplayName', '3': 2, '4': 1, '5': 9, '10': 'DisplayName'},
+    {'1': 'Program', '3': 3, '4': 1, '5': 9, '10': 'Program'},
+    {'1': 'Protocol', '3': 4, '4': 1, '5': 9, '10': 'Protocol'},
+    {'1': 'LocalPort', '3': 5, '4': 1, '5': 9, '10': 'LocalPort'},
+    {'1': 'RemoteAddress', '3': 6, '4': 1, '5': 9, '10': 'RemoteAddress'},
+    {'1': 'Profile', '3': 7, '4': 1, '5': 9, '10': 'Profile'},
+    {'1': 'Enabled', '3': 8, '4': 1, '5': 8, '10': 'Enabled'},
+    {'1': 'Detail', '3': 9, '4': 1, '5': 9, '10': 'Detail'},
+  ],
+};
+
+/// Descriptor for `TunDirectBlockConflict`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List tunDirectBlockConflictDescriptor = $convert.base64Decode(
+    'ChZUdW5EaXJlY3RCbG9ja0NvbmZsaWN0EhIKBE5hbWUYASABKAlSBE5hbWUSIAoLRGlzcGxheU'
+    '5hbWUYAiABKAlSC0Rpc3BsYXlOYW1lEhgKB1Byb2dyYW0YAyABKAlSB1Byb2dyYW0SGgoIUHJv'
+    'dG9jb2wYBCABKAlSCFByb3RvY29sEhwKCUxvY2FsUG9ydBgFIAEoCVIJTG9jYWxQb3J0EiQKDV'
+    'JlbW90ZUFkZHJlc3MYBiABKAlSDVJlbW90ZUFkZHJlc3MSGAoHUHJvZmlsZRgHIAEoCVIHUHJv'
+    'ZmlsZRIYCgdFbmFibGVkGAggASgIUgdFbmFibGVkEhYKBkRldGFpbBgJIAEoCVIGRGV0YWls');
+
+@$core.Deprecated('Use tunDirectListenerDescriptor instead')
+const TunDirectListener$json = {
+  '1': 'TunDirectListener',
+  '2': [
+    {'1': 'Protocol', '3': 1, '4': 1, '5': 9, '10': 'Protocol'},
+    {'1': 'Address', '3': 2, '4': 1, '5': 9, '10': 'Address'},
+    {'1': 'Port', '3': 3, '4': 1, '5': 13, '10': 'Port'},
+    {'1': 'ProcessName', '3': 4, '4': 1, '5': 9, '10': 'ProcessName'},
+    {'1': 'ProcessID', '3': 5, '4': 1, '5': 13, '10': 'ProcessID'},
+    {'1': 'LoopbackOnly', '3': 6, '4': 1, '5': 8, '10': 'LoopbackOnly'},
+  ],
+};
+
+/// Descriptor for `TunDirectListener`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List tunDirectListenerDescriptor = $convert.base64Decode(
+    'ChFUdW5EaXJlY3RMaXN0ZW5lchIaCghQcm90b2NvbBgBIAEoCVIIUHJvdG9jb2wSGAoHQWRkcm'
+    'VzcxgCIAEoCVIHQWRkcmVzcxISCgRQb3J0GAMgASgNUgRQb3J0EiAKC1Byb2Nlc3NOYW1lGAQg'
+    'ASgJUgtQcm9jZXNzTmFtZRIcCglQcm9jZXNzSUQYBSABKA1SCVByb2Nlc3NJRBIiCgxMb29wYm'
+    'Fja09ubHkYBiABKAhSDExvb3BiYWNrT25seQ==');
+
+@$core.Deprecated('Use tunDirectStatusResponseDescriptor instead')
+const TunDirectStatusResponse$json = {
+  '1': 'TunDirectStatusResponse',
+  '2': [
+    {'1': 'Platform', '3': 1, '4': 1, '5': 9, '10': 'Platform'},
+    {'1': 'Supported', '3': 2, '4': 1, '5': 8, '10': 'Supported'},
+    {'1': 'TunEnabled', '3': 3, '4': 1, '5': 8, '10': 'TunEnabled'},
+    {
+      '1': 'Peers',
+      '3': 4,
+      '4': 3,
+      '5': 11,
+      '6': '.JettyNat.TunDirectPeer',
+      '10': 'Peers'
+    },
+    {
+      '1': 'Rules',
+      '3': 5,
+      '4': 3,
+      '5': 11,
+      '6': '.JettyNat.TunDirectRuleStatus',
+      '10': 'Rules'
+    },
+    {'1': 'RuleState', '3': 6, '4': 1, '5': 9, '10': 'RuleState'},
+    {'1': 'RuleDetail', '3': 7, '4': 1, '5': 9, '10': 'RuleDetail'},
+    {
+      '1': 'BlockConflicts',
+      '3': 8,
+      '4': 3,
+      '5': 11,
+      '6': '.JettyNat.TunDirectBlockConflict',
+      '10': 'BlockConflicts'
+    },
+    {
+      '1': 'LoopbackListeners',
+      '3': 9,
+      '4': 3,
+      '5': 11,
+      '6': '.JettyNat.TunDirectListener',
+      '10': 'LoopbackListeners'
+    },
+    {
+      '1': 'ExposedListeners',
+      '3': 10,
+      '4': 3,
+      '5': 11,
+      '6': '.JettyNat.TunDirectListener',
+      '10': 'ExposedListeners'
+    },
+    {'1': 'State', '3': 11, '4': 1, '5': 9, '10': 'State'},
+    {'1': 'Summary', '3': 12, '4': 1, '5': 9, '10': 'Summary'},
+    {'1': 'CheckedAt', '3': 13, '4': 1, '5': 9, '10': 'CheckedAt'},
+    {'1': 'RemoteVerified', '3': 14, '4': 1, '5': 8, '10': 'RemoteVerified'},
+    {'1': 'Notice', '3': 15, '4': 1, '5': 9, '10': 'Notice'},
+  ],
+};
+
+/// Descriptor for `TunDirectStatusResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List tunDirectStatusResponseDescriptor = $convert.base64Decode(
+    'ChdUdW5EaXJlY3RTdGF0dXNSZXNwb25zZRIaCghQbGF0Zm9ybRgBIAEoCVIIUGxhdGZvcm0SHA'
+    'oJU3VwcG9ydGVkGAIgASgIUglTdXBwb3J0ZWQSHgoKVHVuRW5hYmxlZBgDIAEoCFIKVHVuRW5h'
+    'YmxlZBItCgVQZWVycxgEIAMoCzIXLkpldHR5TmF0LlR1bkRpcmVjdFBlZXJSBVBlZXJzEjMKBV'
+    'J1bGVzGAUgAygLMh0uSmV0dHlOYXQuVHVuRGlyZWN0UnVsZVN0YXR1c1IFUnVsZXMSHAoJUnVs'
+    'ZVN0YXRlGAYgASgJUglSdWxlU3RhdGUSHgoKUnVsZURldGFpbBgHIAEoCVIKUnVsZURldGFpbB'
+    'JICg5CbG9ja0NvbmZsaWN0cxgIIAMoCzIgLkpldHR5TmF0LlR1bkRpcmVjdEJsb2NrQ29uZmxp'
+    'Y3RSDkJsb2NrQ29uZmxpY3RzEkkKEUxvb3BiYWNrTGlzdGVuZXJzGAkgAygLMhsuSmV0dHlOYX'
+    'QuVHVuRGlyZWN0TGlzdGVuZXJSEUxvb3BiYWNrTGlzdGVuZXJzEkcKEEV4cG9zZWRMaXN0ZW5l'
+    'cnMYCiADKAsyGy5KZXR0eU5hdC5UdW5EaXJlY3RMaXN0ZW5lclIQRXhwb3NlZExpc3RlbmVycx'
+    'IUCgVTdGF0ZRgLIAEoCVIFU3RhdGUSGAoHU3VtbWFyeRgMIAEoCVIHU3VtbWFyeRIcCglDaGVj'
+    'a2VkQXQYDSABKAlSCUNoZWNrZWRBdBImCg5SZW1vdGVWZXJpZmllZBgOIAEoCFIOUmVtb3RlVm'
+    'VyaWZpZWQSFgoGTm90aWNlGA8gASgJUgZOb3RpY2U=');
+
+@$core.Deprecated('Use repairTunDirectRequestDescriptor instead')
+const RepairTunDirectRequest$json = {
+  '1': 'RepairTunDirectRequest',
+  '2': [
+    {
+      '1': 'ConfirmDisableBlockConflicts',
+      '3': 1,
+      '4': 1,
+      '5': 8,
+      '10': 'ConfirmDisableBlockConflicts'
+    },
+    {
+      '1': 'DisableBlockRuleNames',
+      '3': 2,
+      '4': 3,
+      '5': 9,
+      '10': 'DisableBlockRuleNames'
+    },
+  ],
+};
+
+/// Descriptor for `RepairTunDirectRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List repairTunDirectRequestDescriptor = $convert.base64Decode(
+    'ChZSZXBhaXJUdW5EaXJlY3RSZXF1ZXN0EkIKHENvbmZpcm1EaXNhYmxlQmxvY2tDb25mbGljdH'
+    'MYASABKAhSHENvbmZpcm1EaXNhYmxlQmxvY2tDb25mbGljdHMSNAoVRGlzYWJsZUJsb2NrUnVs'
+    'ZU5hbWVzGAIgAygJUhVEaXNhYmxlQmxvY2tSdWxlTmFtZXM=');
+
+@$core.Deprecated('Use repairTunDirectResponseDescriptor instead')
+const RepairTunDirectResponse$json = {
+  '1': 'RepairTunDirectResponse',
+  '2': [
+    {'1': 'Success', '3': 1, '4': 1, '5': 8, '10': 'Success'},
+    {'1': 'Message', '3': 2, '4': 1, '5': 9, '10': 'Message'},
+    {
+      '1': 'Status',
+      '3': 3,
+      '4': 1,
+      '5': 11,
+      '6': '.JettyNat.TunDirectStatusResponse',
+      '10': 'Status'
+    },
+    {
+      '1': 'DisabledBlockRules',
+      '3': 4,
+      '4': 3,
+      '5': 9,
+      '10': 'DisabledBlockRules'
+    },
+  ],
+};
+
+/// Descriptor for `RepairTunDirectResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List repairTunDirectResponseDescriptor = $convert.base64Decode(
+    'ChdSZXBhaXJUdW5EaXJlY3RSZXNwb25zZRIYCgdTdWNjZXNzGAEgASgIUgdTdWNjZXNzEhgKB0'
+    '1lc3NhZ2UYAiABKAlSB01lc3NhZ2USOQoGU3RhdHVzGAMgASgLMiEuSmV0dHlOYXQuVHVuRGly'
+    'ZWN0U3RhdHVzUmVzcG9uc2VSBlN0YXR1cxIuChJEaXNhYmxlZEJsb2NrUnVsZXMYBCADKAlSEk'
+    'Rpc2FibGVkQmxvY2tSdWxlcw==');

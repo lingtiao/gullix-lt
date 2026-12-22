@@ -1956,6 +1956,8 @@ extension _Pages on _GullixShellState {
               ),
             ),
             routeSettingsSection(),
+            if (windows || macOS || (!kIsWeb && Platform.isLinux))
+              tunDirectSection(),
             const Divider(),
             settingRow(
               Icons.verified_user_outlined,

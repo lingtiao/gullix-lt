@@ -3411,6 +3411,681 @@ func (x *ForwardBlockedAddresses) GetAddresses() []string {
 	return nil
 }
 
+// TunDirectStatus reports the local Windows TUN direct-access state: product
+// owned firewall rules, loopback-only listeners, and enabled inbound Block
+// rules that override Allow rules. It is local rule state only and never
+// claims that a remote peer was tested.
+type TunDirectRuleStatus struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=Name,proto3" json:"Name,omitempty"`
+	DisplayName   string                 `protobuf:"bytes,2,opt,name=DisplayName,proto3" json:"DisplayName,omitempty"`
+	Protocol      string                 `protobuf:"bytes,3,opt,name=Protocol,proto3" json:"Protocol,omitempty"`
+	LocalPort     string                 `protobuf:"bytes,4,opt,name=LocalPort,proto3" json:"LocalPort,omitempty"`
+	RemoteAddress string                 `protobuf:"bytes,5,opt,name=RemoteAddress,proto3" json:"RemoteAddress,omitempty"`
+	// ok | missing | mismatch | disabled | error
+	State         string `protobuf:"bytes,6,opt,name=State,proto3" json:"State,omitempty"`
+	Detail        string `protobuf:"bytes,7,opt,name=Detail,proto3" json:"Detail,omitempty"`
+	Exists        bool   `protobuf:"varint,8,opt,name=Exists,proto3" json:"Exists,omitempty"`
+	Enabled       bool   `protobuf:"varint,9,opt,name=Enabled,proto3" json:"Enabled,omitempty"`
+	Matches       bool   `protobuf:"varint,10,opt,name=Matches,proto3" json:"Matches,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TunDirectRuleStatus) Reset() {
+	*x = TunDirectRuleStatus{}
+	mi := &file_core_grpc_core_api_proto_msgTypes[55]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TunDirectRuleStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TunDirectRuleStatus) ProtoMessage() {}
+
+func (x *TunDirectRuleStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_core_grpc_core_api_proto_msgTypes[55]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TunDirectRuleStatus.ProtoReflect.Descriptor instead.
+func (*TunDirectRuleStatus) Descriptor() ([]byte, []int) {
+	return file_core_grpc_core_api_proto_rawDescGZIP(), []int{55}
+}
+
+func (x *TunDirectRuleStatus) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *TunDirectRuleStatus) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
+}
+
+func (x *TunDirectRuleStatus) GetProtocol() string {
+	if x != nil {
+		return x.Protocol
+	}
+	return ""
+}
+
+func (x *TunDirectRuleStatus) GetLocalPort() string {
+	if x != nil {
+		return x.LocalPort
+	}
+	return ""
+}
+
+func (x *TunDirectRuleStatus) GetRemoteAddress() string {
+	if x != nil {
+		return x.RemoteAddress
+	}
+	return ""
+}
+
+func (x *TunDirectRuleStatus) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *TunDirectRuleStatus) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *TunDirectRuleStatus) GetExists() bool {
+	if x != nil {
+		return x.Exists
+	}
+	return false
+}
+
+func (x *TunDirectRuleStatus) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *TunDirectRuleStatus) GetMatches() bool {
+	if x != nil {
+		return x.Matches
+	}
+	return false
+}
+
+type TunDirectPeer struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PeerName      string                 `protobuf:"bytes,1,opt,name=PeerName,proto3" json:"PeerName,omitempty"`
+	Interface     string                 `protobuf:"bytes,2,opt,name=Interface,proto3" json:"Interface,omitempty"`
+	LocalIP       string                 `protobuf:"bytes,3,opt,name=LocalIP,proto3" json:"LocalIP,omitempty"`
+	RemoteIP      string                 `protobuf:"bytes,4,opt,name=RemoteIP,proto3" json:"RemoteIP,omitempty"`
+	CIDR          string                 `protobuf:"bytes,5,opt,name=CIDR,proto3" json:"CIDR,omitempty"`
+	Active        bool                   `protobuf:"varint,6,opt,name=Active,proto3" json:"Active,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TunDirectPeer) Reset() {
+	*x = TunDirectPeer{}
+	mi := &file_core_grpc_core_api_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TunDirectPeer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TunDirectPeer) ProtoMessage() {}
+
+func (x *TunDirectPeer) ProtoReflect() protoreflect.Message {
+	mi := &file_core_grpc_core_api_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TunDirectPeer.ProtoReflect.Descriptor instead.
+func (*TunDirectPeer) Descriptor() ([]byte, []int) {
+	return file_core_grpc_core_api_proto_rawDescGZIP(), []int{56}
+}
+
+func (x *TunDirectPeer) GetPeerName() string {
+	if x != nil {
+		return x.PeerName
+	}
+	return ""
+}
+
+func (x *TunDirectPeer) GetInterface() string {
+	if x != nil {
+		return x.Interface
+	}
+	return ""
+}
+
+func (x *TunDirectPeer) GetLocalIP() string {
+	if x != nil {
+		return x.LocalIP
+	}
+	return ""
+}
+
+func (x *TunDirectPeer) GetRemoteIP() string {
+	if x != nil {
+		return x.RemoteIP
+	}
+	return ""
+}
+
+func (x *TunDirectPeer) GetCIDR() string {
+	if x != nil {
+		return x.CIDR
+	}
+	return ""
+}
+
+func (x *TunDirectPeer) GetActive() bool {
+	if x != nil {
+		return x.Active
+	}
+	return false
+}
+
+type TunDirectBlockConflict struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=Name,proto3" json:"Name,omitempty"`
+	DisplayName   string                 `protobuf:"bytes,2,opt,name=DisplayName,proto3" json:"DisplayName,omitempty"`
+	Program       string                 `protobuf:"bytes,3,opt,name=Program,proto3" json:"Program,omitempty"`
+	Protocol      string                 `protobuf:"bytes,4,opt,name=Protocol,proto3" json:"Protocol,omitempty"`
+	LocalPort     string                 `protobuf:"bytes,5,opt,name=LocalPort,proto3" json:"LocalPort,omitempty"`
+	RemoteAddress string                 `protobuf:"bytes,6,opt,name=RemoteAddress,proto3" json:"RemoteAddress,omitempty"`
+	Profile       string                 `protobuf:"bytes,7,opt,name=Profile,proto3" json:"Profile,omitempty"`
+	Enabled       bool                   `protobuf:"varint,8,opt,name=Enabled,proto3" json:"Enabled,omitempty"`
+	Detail        string                 `protobuf:"bytes,9,opt,name=Detail,proto3" json:"Detail,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TunDirectBlockConflict) Reset() {
+	*x = TunDirectBlockConflict{}
+	mi := &file_core_grpc_core_api_proto_msgTypes[57]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TunDirectBlockConflict) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TunDirectBlockConflict) ProtoMessage() {}
+
+func (x *TunDirectBlockConflict) ProtoReflect() protoreflect.Message {
+	mi := &file_core_grpc_core_api_proto_msgTypes[57]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TunDirectBlockConflict.ProtoReflect.Descriptor instead.
+func (*TunDirectBlockConflict) Descriptor() ([]byte, []int) {
+	return file_core_grpc_core_api_proto_rawDescGZIP(), []int{57}
+}
+
+func (x *TunDirectBlockConflict) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *TunDirectBlockConflict) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
+}
+
+func (x *TunDirectBlockConflict) GetProgram() string {
+	if x != nil {
+		return x.Program
+	}
+	return ""
+}
+
+func (x *TunDirectBlockConflict) GetProtocol() string {
+	if x != nil {
+		return x.Protocol
+	}
+	return ""
+}
+
+func (x *TunDirectBlockConflict) GetLocalPort() string {
+	if x != nil {
+		return x.LocalPort
+	}
+	return ""
+}
+
+func (x *TunDirectBlockConflict) GetRemoteAddress() string {
+	if x != nil {
+		return x.RemoteAddress
+	}
+	return ""
+}
+
+func (x *TunDirectBlockConflict) GetProfile() string {
+	if x != nil {
+		return x.Profile
+	}
+	return ""
+}
+
+func (x *TunDirectBlockConflict) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *TunDirectBlockConflict) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+type TunDirectListener struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Protocol      string                 `protobuf:"bytes,1,opt,name=Protocol,proto3" json:"Protocol,omitempty"`
+	Address       string                 `protobuf:"bytes,2,opt,name=Address,proto3" json:"Address,omitempty"`
+	Port          uint32                 `protobuf:"varint,3,opt,name=Port,proto3" json:"Port,omitempty"`
+	ProcessName   string                 `protobuf:"bytes,4,opt,name=ProcessName,proto3" json:"ProcessName,omitempty"`
+	ProcessID     uint32                 `protobuf:"varint,5,opt,name=ProcessID,proto3" json:"ProcessID,omitempty"`
+	LoopbackOnly  bool                   `protobuf:"varint,6,opt,name=LoopbackOnly,proto3" json:"LoopbackOnly,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TunDirectListener) Reset() {
+	*x = TunDirectListener{}
+	mi := &file_core_grpc_core_api_proto_msgTypes[58]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TunDirectListener) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TunDirectListener) ProtoMessage() {}
+
+func (x *TunDirectListener) ProtoReflect() protoreflect.Message {
+	mi := &file_core_grpc_core_api_proto_msgTypes[58]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TunDirectListener.ProtoReflect.Descriptor instead.
+func (*TunDirectListener) Descriptor() ([]byte, []int) {
+	return file_core_grpc_core_api_proto_rawDescGZIP(), []int{58}
+}
+
+func (x *TunDirectListener) GetProtocol() string {
+	if x != nil {
+		return x.Protocol
+	}
+	return ""
+}
+
+func (x *TunDirectListener) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *TunDirectListener) GetPort() uint32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *TunDirectListener) GetProcessName() string {
+	if x != nil {
+		return x.ProcessName
+	}
+	return ""
+}
+
+func (x *TunDirectListener) GetProcessID() uint32 {
+	if x != nil {
+		return x.ProcessID
+	}
+	return 0
+}
+
+func (x *TunDirectListener) GetLoopbackOnly() bool {
+	if x != nil {
+		return x.LoopbackOnly
+	}
+	return false
+}
+
+type TunDirectStatusResponse struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Platform   string                 `protobuf:"bytes,1,opt,name=Platform,proto3" json:"Platform,omitempty"`
+	Supported  bool                   `protobuf:"varint,2,opt,name=Supported,proto3" json:"Supported,omitempty"`
+	TunEnabled bool                   `protobuf:"varint,3,opt,name=TunEnabled,proto3" json:"TunEnabled,omitempty"`
+	Peers      []*TunDirectPeer       `protobuf:"bytes,4,rep,name=Peers,proto3" json:"Peers,omitempty"`
+	Rules      []*TunDirectRuleStatus `protobuf:"bytes,5,rep,name=Rules,proto3" json:"Rules,omitempty"`
+	// active | degraded | inactive | stale | error | unsupported
+	RuleState         string                    `protobuf:"bytes,6,opt,name=RuleState,proto3" json:"RuleState,omitempty"`
+	RuleDetail        string                    `protobuf:"bytes,7,opt,name=RuleDetail,proto3" json:"RuleDetail,omitempty"`
+	BlockConflicts    []*TunDirectBlockConflict `protobuf:"bytes,8,rep,name=BlockConflicts,proto3" json:"BlockConflicts,omitempty"`
+	LoopbackListeners []*TunDirectListener      `protobuf:"bytes,9,rep,name=LoopbackListeners,proto3" json:"LoopbackListeners,omitempty"`
+	ExposedListeners  []*TunDirectListener      `protobuf:"bytes,10,rep,name=ExposedListeners,proto3" json:"ExposedListeners,omitempty"`
+	// ok | warning | error | inactive | unsupported
+	State          string `protobuf:"bytes,11,opt,name=State,proto3" json:"State,omitempty"`
+	Summary        string `protobuf:"bytes,12,opt,name=Summary,proto3" json:"Summary,omitempty"`
+	CheckedAt      string `protobuf:"bytes,13,opt,name=CheckedAt,proto3" json:"CheckedAt,omitempty"`
+	RemoteVerified bool   `protobuf:"varint,14,opt,name=RemoteVerified,proto3" json:"RemoteVerified,omitempty"`
+	Notice         string `protobuf:"bytes,15,opt,name=Notice,proto3" json:"Notice,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *TunDirectStatusResponse) Reset() {
+	*x = TunDirectStatusResponse{}
+	mi := &file_core_grpc_core_api_proto_msgTypes[59]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TunDirectStatusResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TunDirectStatusResponse) ProtoMessage() {}
+
+func (x *TunDirectStatusResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_core_grpc_core_api_proto_msgTypes[59]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TunDirectStatusResponse.ProtoReflect.Descriptor instead.
+func (*TunDirectStatusResponse) Descriptor() ([]byte, []int) {
+	return file_core_grpc_core_api_proto_rawDescGZIP(), []int{59}
+}
+
+func (x *TunDirectStatusResponse) GetPlatform() string {
+	if x != nil {
+		return x.Platform
+	}
+	return ""
+}
+
+func (x *TunDirectStatusResponse) GetSupported() bool {
+	if x != nil {
+		return x.Supported
+	}
+	return false
+}
+
+func (x *TunDirectStatusResponse) GetTunEnabled() bool {
+	if x != nil {
+		return x.TunEnabled
+	}
+	return false
+}
+
+func (x *TunDirectStatusResponse) GetPeers() []*TunDirectPeer {
+	if x != nil {
+		return x.Peers
+	}
+	return nil
+}
+
+func (x *TunDirectStatusResponse) GetRules() []*TunDirectRuleStatus {
+	if x != nil {
+		return x.Rules
+	}
+	return nil
+}
+
+func (x *TunDirectStatusResponse) GetRuleState() string {
+	if x != nil {
+		return x.RuleState
+	}
+	return ""
+}
+
+func (x *TunDirectStatusResponse) GetRuleDetail() string {
+	if x != nil {
+		return x.RuleDetail
+	}
+	return ""
+}
+
+func (x *TunDirectStatusResponse) GetBlockConflicts() []*TunDirectBlockConflict {
+	if x != nil {
+		return x.BlockConflicts
+	}
+	return nil
+}
+
+func (x *TunDirectStatusResponse) GetLoopbackListeners() []*TunDirectListener {
+	if x != nil {
+		return x.LoopbackListeners
+	}
+	return nil
+}
+
+func (x *TunDirectStatusResponse) GetExposedListeners() []*TunDirectListener {
+	if x != nil {
+		return x.ExposedListeners
+	}
+	return nil
+}
+
+func (x *TunDirectStatusResponse) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *TunDirectStatusResponse) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *TunDirectStatusResponse) GetCheckedAt() string {
+	if x != nil {
+		return x.CheckedAt
+	}
+	return ""
+}
+
+func (x *TunDirectStatusResponse) GetRemoteVerified() bool {
+	if x != nil {
+		return x.RemoteVerified
+	}
+	return false
+}
+
+func (x *TunDirectStatusResponse) GetNotice() string {
+	if x != nil {
+		return x.Notice
+	}
+	return ""
+}
+
+type RepairTunDirectRequest struct {
+	state                        protoimpl.MessageState `protogen:"open.v1"`
+	ConfirmDisableBlockConflicts bool                   `protobuf:"varint,1,opt,name=ConfirmDisableBlockConflicts,proto3" json:"ConfirmDisableBlockConflicts,omitempty"`
+	DisableBlockRuleNames        []string               `protobuf:"bytes,2,rep,name=DisableBlockRuleNames,proto3" json:"DisableBlockRuleNames,omitempty"`
+	unknownFields                protoimpl.UnknownFields
+	sizeCache                    protoimpl.SizeCache
+}
+
+func (x *RepairTunDirectRequest) Reset() {
+	*x = RepairTunDirectRequest{}
+	mi := &file_core_grpc_core_api_proto_msgTypes[60]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepairTunDirectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepairTunDirectRequest) ProtoMessage() {}
+
+func (x *RepairTunDirectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_core_grpc_core_api_proto_msgTypes[60]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepairTunDirectRequest.ProtoReflect.Descriptor instead.
+func (*RepairTunDirectRequest) Descriptor() ([]byte, []int) {
+	return file_core_grpc_core_api_proto_rawDescGZIP(), []int{60}
+}
+
+func (x *RepairTunDirectRequest) GetConfirmDisableBlockConflicts() bool {
+	if x != nil {
+		return x.ConfirmDisableBlockConflicts
+	}
+	return false
+}
+
+func (x *RepairTunDirectRequest) GetDisableBlockRuleNames() []string {
+	if x != nil {
+		return x.DisableBlockRuleNames
+	}
+	return nil
+}
+
+type RepairTunDirectResponse struct {
+	state              protoimpl.MessageState   `protogen:"open.v1"`
+	Success            bool                     `protobuf:"varint,1,opt,name=Success,proto3" json:"Success,omitempty"`
+	Message            string                   `protobuf:"bytes,2,opt,name=Message,proto3" json:"Message,omitempty"`
+	Status             *TunDirectStatusResponse `protobuf:"bytes,3,opt,name=Status,proto3" json:"Status,omitempty"`
+	DisabledBlockRules []string                 `protobuf:"bytes,4,rep,name=DisabledBlockRules,proto3" json:"DisabledBlockRules,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *RepairTunDirectResponse) Reset() {
+	*x = RepairTunDirectResponse{}
+	mi := &file_core_grpc_core_api_proto_msgTypes[61]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepairTunDirectResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepairTunDirectResponse) ProtoMessage() {}
+
+func (x *RepairTunDirectResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_core_grpc_core_api_proto_msgTypes[61]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepairTunDirectResponse.ProtoReflect.Descriptor instead.
+func (*RepairTunDirectResponse) Descriptor() ([]byte, []int) {
+	return file_core_grpc_core_api_proto_rawDescGZIP(), []int{61}
+}
+
+func (x *RepairTunDirectResponse) GetSuccess() bool {
+	if x != nil {
+		return x.Success
+	}
+	return false
+}
+
+func (x *RepairTunDirectResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *RepairTunDirectResponse) GetStatus() *TunDirectStatusResponse {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
+func (x *RepairTunDirectResponse) GetDisabledBlockRules() []string {
+	if x != nil {
+		return x.DisabledBlockRules
+	}
+	return nil
+}
+
 var File_core_grpc_core_api_proto protoreflect.FileDescriptor
 
 const file_core_grpc_core_api_proto_rawDesc = "" +
@@ -3708,7 +4383,72 @@ const file_core_grpc_core_api_proto_rawDesc = "" +
 	"\x0ebytes_received\x18\x02 \x01(\x04R\rbytesReceived\x12\x1b\n" +
 	"\tloss_rate\x18\x03 \x01(\x01R\blossRate\"7\n" +
 	"\x17ForwardBlockedAddresses\x12\x1c\n" +
-	"\tAddresses\x18\x01 \x03(\tR\tAddresses2\xed\x1a\n" +
+	"\tAddresses\x18\x01 \x03(\tR\tAddresses\"\xa5\x02\n" +
+	"\x13TunDirectRuleStatus\x12\x12\n" +
+	"\x04Name\x18\x01 \x01(\tR\x04Name\x12 \n" +
+	"\vDisplayName\x18\x02 \x01(\tR\vDisplayName\x12\x1a\n" +
+	"\bProtocol\x18\x03 \x01(\tR\bProtocol\x12\x1c\n" +
+	"\tLocalPort\x18\x04 \x01(\tR\tLocalPort\x12$\n" +
+	"\rRemoteAddress\x18\x05 \x01(\tR\rRemoteAddress\x12\x14\n" +
+	"\x05State\x18\x06 \x01(\tR\x05State\x12\x16\n" +
+	"\x06Detail\x18\a \x01(\tR\x06Detail\x12\x16\n" +
+	"\x06Exists\x18\b \x01(\bR\x06Exists\x12\x18\n" +
+	"\aEnabled\x18\t \x01(\bR\aEnabled\x12\x18\n" +
+	"\aMatches\x18\n" +
+	" \x01(\bR\aMatches\"\xab\x01\n" +
+	"\rTunDirectPeer\x12\x1a\n" +
+	"\bPeerName\x18\x01 \x01(\tR\bPeerName\x12\x1c\n" +
+	"\tInterface\x18\x02 \x01(\tR\tInterface\x12\x18\n" +
+	"\aLocalIP\x18\x03 \x01(\tR\aLocalIP\x12\x1a\n" +
+	"\bRemoteIP\x18\x04 \x01(\tR\bRemoteIP\x12\x12\n" +
+	"\x04CIDR\x18\x05 \x01(\tR\x04CIDR\x12\x16\n" +
+	"\x06Active\x18\x06 \x01(\bR\x06Active\"\x94\x02\n" +
+	"\x16TunDirectBlockConflict\x12\x12\n" +
+	"\x04Name\x18\x01 \x01(\tR\x04Name\x12 \n" +
+	"\vDisplayName\x18\x02 \x01(\tR\vDisplayName\x12\x18\n" +
+	"\aProgram\x18\x03 \x01(\tR\aProgram\x12\x1a\n" +
+	"\bProtocol\x18\x04 \x01(\tR\bProtocol\x12\x1c\n" +
+	"\tLocalPort\x18\x05 \x01(\tR\tLocalPort\x12$\n" +
+	"\rRemoteAddress\x18\x06 \x01(\tR\rRemoteAddress\x12\x18\n" +
+	"\aProfile\x18\a \x01(\tR\aProfile\x12\x18\n" +
+	"\aEnabled\x18\b \x01(\bR\aEnabled\x12\x16\n" +
+	"\x06Detail\x18\t \x01(\tR\x06Detail\"\xc1\x01\n" +
+	"\x11TunDirectListener\x12\x1a\n" +
+	"\bProtocol\x18\x01 \x01(\tR\bProtocol\x12\x18\n" +
+	"\aAddress\x18\x02 \x01(\tR\aAddress\x12\x12\n" +
+	"\x04Port\x18\x03 \x01(\rR\x04Port\x12 \n" +
+	"\vProcessName\x18\x04 \x01(\tR\vProcessName\x12\x1c\n" +
+	"\tProcessID\x18\x05 \x01(\rR\tProcessID\x12\"\n" +
+	"\fLoopbackOnly\x18\x06 \x01(\bR\fLoopbackOnly\"\x81\x05\n" +
+	"\x17TunDirectStatusResponse\x12\x1a\n" +
+	"\bPlatform\x18\x01 \x01(\tR\bPlatform\x12\x1c\n" +
+	"\tSupported\x18\x02 \x01(\bR\tSupported\x12\x1e\n" +
+	"\n" +
+	"TunEnabled\x18\x03 \x01(\bR\n" +
+	"TunEnabled\x12-\n" +
+	"\x05Peers\x18\x04 \x03(\v2\x17.JettyNat.TunDirectPeerR\x05Peers\x123\n" +
+	"\x05Rules\x18\x05 \x03(\v2\x1d.JettyNat.TunDirectRuleStatusR\x05Rules\x12\x1c\n" +
+	"\tRuleState\x18\x06 \x01(\tR\tRuleState\x12\x1e\n" +
+	"\n" +
+	"RuleDetail\x18\a \x01(\tR\n" +
+	"RuleDetail\x12H\n" +
+	"\x0eBlockConflicts\x18\b \x03(\v2 .JettyNat.TunDirectBlockConflictR\x0eBlockConflicts\x12I\n" +
+	"\x11LoopbackListeners\x18\t \x03(\v2\x1b.JettyNat.TunDirectListenerR\x11LoopbackListeners\x12G\n" +
+	"\x10ExposedListeners\x18\n" +
+	" \x03(\v2\x1b.JettyNat.TunDirectListenerR\x10ExposedListeners\x12\x14\n" +
+	"\x05State\x18\v \x01(\tR\x05State\x12\x18\n" +
+	"\aSummary\x18\f \x01(\tR\aSummary\x12\x1c\n" +
+	"\tCheckedAt\x18\r \x01(\tR\tCheckedAt\x12&\n" +
+	"\x0eRemoteVerified\x18\x0e \x01(\bR\x0eRemoteVerified\x12\x16\n" +
+	"\x06Notice\x18\x0f \x01(\tR\x06Notice\"\x92\x01\n" +
+	"\x16RepairTunDirectRequest\x12B\n" +
+	"\x1cConfirmDisableBlockConflicts\x18\x01 \x01(\bR\x1cConfirmDisableBlockConflicts\x124\n" +
+	"\x15DisableBlockRuleNames\x18\x02 \x03(\tR\x15DisableBlockRuleNames\"\xb8\x01\n" +
+	"\x17RepairTunDirectResponse\x12\x18\n" +
+	"\aSuccess\x18\x01 \x01(\bR\aSuccess\x12\x18\n" +
+	"\aMessage\x18\x02 \x01(\tR\aMessage\x129\n" +
+	"\x06Status\x18\x03 \x01(\v2!.JettyNat.TunDirectStatusResponseR\x06Status\x12.\n" +
+	"\x12DisabledBlockRules\x18\x04 \x03(\tR\x12DisabledBlockRules2\x95\x1c\n" +
 	"\n" +
 	"CoreEngine\x12B\n" +
 	"\x10GetPeerBlacklist\x12\x15.JettyNat.NullRequest\x1a\x17.JettyNat.PeerBlacklist\x12E\n" +
@@ -3725,7 +4465,9 @@ const file_core_grpc_core_api_proto_rawDesc = "" +
 	"\x11SetPeerPermission\x12\".JettyNat.SetPeerPermissionRequest\x1a\x16.JettyNat.BaseResponse\x12B\n" +
 	"\x10GetRouteSettings\x12\x15.JettyNat.NullRequest\x1a\x17.JettyNat.RouteSettings\x12C\n" +
 	"\x10SetRouteSettings\x12\x17.JettyNat.RouteSettings\x1a\x16.JettyNat.BaseResponse\x12F\n" +
-	"\x0eGetRouteStatus\x12\x15.JettyNat.NullRequest\x1a\x1d.JettyNat.RouteStatusResponse\x12C\n" +
+	"\x0eGetRouteStatus\x12\x15.JettyNat.NullRequest\x1a\x1d.JettyNat.RouteStatusResponse\x12N\n" +
+	"\x12GetTunDirectStatus\x12\x15.JettyNat.NullRequest\x1a!.JettyNat.TunDirectStatusResponse\x12V\n" +
+	"\x0fRepairTunDirect\x12 .JettyNat.RepairTunDirectRequest\x1a!.JettyNat.RepairTunDirectResponse\x12C\n" +
 	"\vGetViewInfo\x12\x15.JettyNat.NullRequest\x1a\x1d.JettyNat.GetViewInfoResponse\x12\\\n" +
 	"\x11GetAllConnections\x12\".JettyNat.GetAllConnectionsRequest\x1a#.JettyNat.GetAllConnectionsResponse\x12b\n" +
 	"\x13GetOnForwardServers\x12$.JettyNat.GetOnForwardServersRequest\x1a%.JettyNat.GetOnForwardServersResponse\x12P\n" +
@@ -3769,7 +4511,7 @@ func file_core_grpc_core_api_proto_rawDescGZIP() []byte {
 	return file_core_grpc_core_api_proto_rawDescData
 }
 
-var file_core_grpc_core_api_proto_msgTypes = make([]protoimpl.MessageInfo, 60)
+var file_core_grpc_core_api_proto_msgTypes = make([]protoimpl.MessageInfo, 67)
 var file_core_grpc_core_api_proto_goTypes = []any{
 	(*InfoDTO)(nil),                     // 0: JettyNat.InfoDTO
 	(*ForwardDTO)(nil),                  // 1: JettyNat.ForwardDTO
@@ -3826,14 +4568,21 @@ var file_core_grpc_core_api_proto_goTypes = []any{
 	(*PeerTrafficRequest)(nil),          // 52: JettyNat.PeerTrafficRequest
 	(*PeerTraffic)(nil),                 // 53: JettyNat.PeerTraffic
 	(*ForwardBlockedAddresses)(nil),     // 54: JettyNat.ForwardBlockedAddresses
-	nil,                                 // 55: JettyNat.AppConfigDTO.WhitelistEntry
-	nil,                                 // 56: JettyNat.LocalTopology.NodesEntry
-	nil,                                 // 57: JettyNat.TopologyLinks.RelayEntry
-	nil,                                 // 58: JettyNat.ConnEvent.MetaEntry
-	nil,                                 // 59: JettyNat.PeerBlacklist.PeersEntry
+	(*TunDirectRuleStatus)(nil),         // 55: JettyNat.TunDirectRuleStatus
+	(*TunDirectPeer)(nil),               // 56: JettyNat.TunDirectPeer
+	(*TunDirectBlockConflict)(nil),      // 57: JettyNat.TunDirectBlockConflict
+	(*TunDirectListener)(nil),           // 58: JettyNat.TunDirectListener
+	(*TunDirectStatusResponse)(nil),     // 59: JettyNat.TunDirectStatusResponse
+	(*RepairTunDirectRequest)(nil),      // 60: JettyNat.RepairTunDirectRequest
+	(*RepairTunDirectResponse)(nil),     // 61: JettyNat.RepairTunDirectResponse
+	nil,                                 // 62: JettyNat.AppConfigDTO.WhitelistEntry
+	nil,                                 // 63: JettyNat.LocalTopology.NodesEntry
+	nil,                                 // 64: JettyNat.TopologyLinks.RelayEntry
+	nil,                                 // 65: JettyNat.ConnEvent.MetaEntry
+	nil,                                 // 66: JettyNat.PeerBlacklist.PeersEntry
 }
 var file_core_grpc_core_api_proto_depIdxs = []int32{
-	55, // 0: JettyNat.AppConfigDTO.Whitelist:type_name -> JettyNat.AppConfigDTO.WhitelistEntry
+	62, // 0: JettyNat.AppConfigDTO.Whitelist:type_name -> JettyNat.AppConfigDTO.WhitelistEntry
 	8,  // 1: JettyNat.DiscoverySite.registrations:type_name -> JettyNat.DiscoveryRegistration
 	0,  // 2: JettyNat.GetAllConnectionsResponse.list:type_name -> JettyNat.InfoDTO
 	9,  // 3: JettyNat.GetAllConnectionsResponse.discovery_sites:type_name -> JettyNat.DiscoverySite
@@ -3850,105 +4599,115 @@ var file_core_grpc_core_api_proto_depIdxs = []int32{
 	37, // 14: JettyNat.GetPeerPermissionsResponse.Routes:type_name -> JettyNat.PeerAdvertisedRoute
 	39, // 15: JettyNat.RouteStatusResponse.Settings:type_name -> JettyNat.RouteSettings
 	40, // 16: JettyNat.RouteStatusResponse.Routes:type_name -> JettyNat.RouteStatusEntry
-	56, // 17: JettyNat.LocalTopology.Nodes:type_name -> JettyNat.LocalTopology.NodesEntry
+	63, // 17: JettyNat.LocalTopology.Nodes:type_name -> JettyNat.LocalTopology.NodesEntry
 	43, // 18: JettyNat.TopologyLinks.diagnostic:type_name -> JettyNat.NetworkDiagnosticDTO
-	57, // 19: JettyNat.TopologyLinks.Relay:type_name -> JettyNat.TopologyLinks.RelayEntry
-	58, // 20: JettyNat.ConnEvent.meta:type_name -> JettyNat.ConnEvent.MetaEntry
-	59, // 21: JettyNat.PeerBlacklist.peers:type_name -> JettyNat.PeerBlacklist.PeersEntry
-	47, // 22: JettyNat.LocalTopology.NodesEntry.value:type_name -> JettyNat.TopologyLinks
-	6,  // 23: JettyNat.CoreEngine.GetPeerBlacklist:input_type -> JettyNat.NullRequest
-	50, // 24: JettyNat.CoreEngine.SetPeerBlock:input_type -> JettyNat.SetPeerBlockRequest
-	52, // 25: JettyNat.CoreEngine.GetPeerTraffic:input_type -> JettyNat.PeerTrafficRequest
-	44, // 26: JettyNat.CoreEngine.Connect:input_type -> JettyNat.ConnectRequest
-	6,  // 27: JettyNat.CoreEngine.GetDiscoveryPreferences:input_type -> JettyNat.NullRequest
-	45, // 28: JettyNat.CoreEngine.SetDiscoveryPreferences:input_type -> JettyNat.DiscoveryPreferences
-	6,  // 29: JettyNat.CoreEngine.GetLocalTopology:input_type -> JettyNat.NullRequest
-	6,  // 30: JettyNat.CoreEngine.GetMyForwardServers:input_type -> JettyNat.NullRequest
-	33, // 31: JettyNat.CoreEngine.OpenForward:input_type -> JettyNat.OpenForwardRequest
-	34, // 32: JettyNat.CoreEngine.TrustPeer:input_type -> JettyNat.TrustPeerRequest
-	36, // 33: JettyNat.CoreEngine.GetPeerPermissions:input_type -> JettyNat.GetPeerPermissionsRequest
-	42, // 34: JettyNat.CoreEngine.SetPeerPermission:input_type -> JettyNat.SetPeerPermissionRequest
-	6,  // 35: JettyNat.CoreEngine.GetRouteSettings:input_type -> JettyNat.NullRequest
-	39, // 36: JettyNat.CoreEngine.SetRouteSettings:input_type -> JettyNat.RouteSettings
-	6,  // 37: JettyNat.CoreEngine.GetRouteStatus:input_type -> JettyNat.NullRequest
-	6,  // 38: JettyNat.CoreEngine.GetViewInfo:input_type -> JettyNat.NullRequest
-	7,  // 39: JettyNat.CoreEngine.GetAllConnections:input_type -> JettyNat.GetAllConnectionsRequest
-	11, // 40: JettyNat.CoreEngine.GetOnForwardServers:input_type -> JettyNat.GetOnForwardServersRequest
-	13, // 41: JettyNat.CoreEngine.GetCoreConfig:input_type -> JettyNat.GetCoreConfigRequest
-	16, // 42: JettyNat.CoreEngine.GetInfoByName:input_type -> JettyNat.GetInfoByNameRequest
-	16, // 43: JettyNat.CoreEngine.GetInfoConnections:input_type -> JettyNat.GetInfoByNameRequest
-	16, // 44: JettyNat.CoreEngine.GetInfoForwards:input_type -> JettyNat.GetInfoByNameRequest
-	16, // 45: JettyNat.CoreEngine.GetInfoOnForwards:input_type -> JettyNat.GetInfoByNameRequest
-	21, // 46: JettyNat.CoreEngine.SetNewForward:input_type -> JettyNat.SetNewForwardRequest
-	22, // 47: JettyNat.CoreEngine.StopOnForwardServer:input_type -> JettyNat.StopOnForwardServerRequest
-	15, // 48: JettyNat.CoreEngine.UpdateConfig:input_type -> JettyNat.UpdateConfigRequest
-	23, // 49: JettyNat.CoreEngine.DeleteForward:input_type -> JettyNat.DeleteForwardServerRequest
-	24, // 50: JettyNat.CoreEngine.DirectConnect:input_type -> JettyNat.DirectConnectRequest
-	25, // 51: JettyNat.CoreEngine.JettyConnect:input_type -> JettyNat.JettyConnectRequest
-	16, // 52: JettyNat.CoreEngine.DisconnectInfoByName:input_type -> JettyNat.GetInfoByNameRequest
-	16, // 53: JettyNat.CoreEngine.RemoveInfoByName:input_type -> JettyNat.GetInfoByNameRequest
-	16, // 54: JettyNat.CoreEngine.ReconnectInfoByName:input_type -> JettyNat.GetInfoByNameRequest
-	7,  // 55: JettyNat.CoreEngine.RestartEngine:input_type -> JettyNat.GetAllConnectionsRequest
-	7,  // 56: JettyNat.CoreEngine.CloseCore:input_type -> JettyNat.GetAllConnectionsRequest
-	16, // 57: JettyNat.CoreEngine.StartTunMode:input_type -> JettyNat.GetInfoByNameRequest
-	32, // 58: JettyNat.CoreEngine.ToPubKeyConnect:input_type -> JettyNat.ToPubKeyConnectRequest
-	26, // 59: JettyNat.CoreEngine.SubscribeConnect:input_type -> JettyNat.SubscribeConnectRequest
-	26, // 60: JettyNat.CoreEngine.SubscribeForward:input_type -> JettyNat.SubscribeConnectRequest
-	26, // 61: JettyNat.CoreEngine.SubscribeCurrentSpeed:input_type -> JettyNat.SubscribeConnectRequest
-	26, // 62: JettyNat.CoreEngine.SubscribeCoreMsg:input_type -> JettyNat.SubscribeConnectRequest
-	49, // 63: JettyNat.CoreEngine.BindConnectEvent:input_type -> JettyNat.Decision
-	6,  // 64: JettyNat.CoreEngine.GetVersion:input_type -> JettyNat.NullRequest
-	6,  // 65: JettyNat.CoreEngine.GetForwardBlockedAddresses:input_type -> JettyNat.NullRequest
-	54, // 66: JettyNat.CoreEngine.SetForwardBlockedAddresses:input_type -> JettyNat.ForwardBlockedAddresses
-	51, // 67: JettyNat.CoreEngine.GetPeerBlacklist:output_type -> JettyNat.PeerBlacklist
-	4,  // 68: JettyNat.CoreEngine.SetPeerBlock:output_type -> JettyNat.BaseResponse
-	53, // 69: JettyNat.CoreEngine.GetPeerTraffic:output_type -> JettyNat.PeerTraffic
-	4,  // 70: JettyNat.CoreEngine.Connect:output_type -> JettyNat.BaseResponse
-	45, // 71: JettyNat.CoreEngine.GetDiscoveryPreferences:output_type -> JettyNat.DiscoveryPreferences
-	4,  // 72: JettyNat.CoreEngine.SetDiscoveryPreferences:output_type -> JettyNat.BaseResponse
-	46, // 73: JettyNat.CoreEngine.GetLocalTopology:output_type -> JettyNat.LocalTopology
-	19, // 74: JettyNat.CoreEngine.GetMyForwardServers:output_type -> JettyNat.GetInfoForwardsResponse
-	4,  // 75: JettyNat.CoreEngine.OpenForward:output_type -> JettyNat.BaseResponse
-	4,  // 76: JettyNat.CoreEngine.TrustPeer:output_type -> JettyNat.BaseResponse
-	38, // 77: JettyNat.CoreEngine.GetPeerPermissions:output_type -> JettyNat.GetPeerPermissionsResponse
-	4,  // 78: JettyNat.CoreEngine.SetPeerPermission:output_type -> JettyNat.BaseResponse
-	39, // 79: JettyNat.CoreEngine.GetRouteSettings:output_type -> JettyNat.RouteSettings
-	4,  // 80: JettyNat.CoreEngine.SetRouteSettings:output_type -> JettyNat.BaseResponse
-	41, // 81: JettyNat.CoreEngine.GetRouteStatus:output_type -> JettyNat.RouteStatusResponse
-	30, // 82: JettyNat.CoreEngine.GetViewInfo:output_type -> JettyNat.GetViewInfoResponse
-	10, // 83: JettyNat.CoreEngine.GetAllConnections:output_type -> JettyNat.GetAllConnectionsResponse
-	12, // 84: JettyNat.CoreEngine.GetOnForwardServers:output_type -> JettyNat.GetOnForwardServersResponse
-	14, // 85: JettyNat.CoreEngine.GetCoreConfig:output_type -> JettyNat.GetCoreConfigResponse
-	17, // 86: JettyNat.CoreEngine.GetInfoByName:output_type -> JettyNat.GetInfoByNameResponse
-	18, // 87: JettyNat.CoreEngine.GetInfoConnections:output_type -> JettyNat.GetInfoConnectionsResponse
-	19, // 88: JettyNat.CoreEngine.GetInfoForwards:output_type -> JettyNat.GetInfoForwardsResponse
-	20, // 89: JettyNat.CoreEngine.GetInfoOnForwards:output_type -> JettyNat.GetInfoOnForwardsResponse
-	4,  // 90: JettyNat.CoreEngine.SetNewForward:output_type -> JettyNat.BaseResponse
-	4,  // 91: JettyNat.CoreEngine.StopOnForwardServer:output_type -> JettyNat.BaseResponse
-	4,  // 92: JettyNat.CoreEngine.UpdateConfig:output_type -> JettyNat.BaseResponse
-	4,  // 93: JettyNat.CoreEngine.DeleteForward:output_type -> JettyNat.BaseResponse
-	4,  // 94: JettyNat.CoreEngine.DirectConnect:output_type -> JettyNat.BaseResponse
-	4,  // 95: JettyNat.CoreEngine.JettyConnect:output_type -> JettyNat.BaseResponse
-	4,  // 96: JettyNat.CoreEngine.DisconnectInfoByName:output_type -> JettyNat.BaseResponse
-	4,  // 97: JettyNat.CoreEngine.RemoveInfoByName:output_type -> JettyNat.BaseResponse
-	4,  // 98: JettyNat.CoreEngine.ReconnectInfoByName:output_type -> JettyNat.BaseResponse
-	4,  // 99: JettyNat.CoreEngine.RestartEngine:output_type -> JettyNat.BaseResponse
-	4,  // 100: JettyNat.CoreEngine.CloseCore:output_type -> JettyNat.BaseResponse
-	4,  // 101: JettyNat.CoreEngine.StartTunMode:output_type -> JettyNat.BaseResponse
-	4,  // 102: JettyNat.CoreEngine.ToPubKeyConnect:output_type -> JettyNat.BaseResponse
-	27, // 103: JettyNat.CoreEngine.SubscribeConnect:output_type -> JettyNat.InfoConnected
-	28, // 104: JettyNat.CoreEngine.SubscribeForward:output_type -> JettyNat.NewForwardMsg
-	29, // 105: JettyNat.CoreEngine.SubscribeCurrentSpeed:output_type -> JettyNat.CurrentSpeedMsg
-	5,  // 106: JettyNat.CoreEngine.SubscribeCoreMsg:output_type -> JettyNat.CoreMsg
-	48, // 107: JettyNat.CoreEngine.BindConnectEvent:output_type -> JettyNat.ConnEvent
-	31, // 108: JettyNat.CoreEngine.GetVersion:output_type -> JettyNat.GetVersionResponse
-	54, // 109: JettyNat.CoreEngine.GetForwardBlockedAddresses:output_type -> JettyNat.ForwardBlockedAddresses
-	4,  // 110: JettyNat.CoreEngine.SetForwardBlockedAddresses:output_type -> JettyNat.BaseResponse
-	67, // [67:111] is the sub-list for method output_type
-	23, // [23:67] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	64, // 19: JettyNat.TopologyLinks.Relay:type_name -> JettyNat.TopologyLinks.RelayEntry
+	65, // 20: JettyNat.ConnEvent.meta:type_name -> JettyNat.ConnEvent.MetaEntry
+	66, // 21: JettyNat.PeerBlacklist.peers:type_name -> JettyNat.PeerBlacklist.PeersEntry
+	56, // 22: JettyNat.TunDirectStatusResponse.Peers:type_name -> JettyNat.TunDirectPeer
+	55, // 23: JettyNat.TunDirectStatusResponse.Rules:type_name -> JettyNat.TunDirectRuleStatus
+	57, // 24: JettyNat.TunDirectStatusResponse.BlockConflicts:type_name -> JettyNat.TunDirectBlockConflict
+	58, // 25: JettyNat.TunDirectStatusResponse.LoopbackListeners:type_name -> JettyNat.TunDirectListener
+	58, // 26: JettyNat.TunDirectStatusResponse.ExposedListeners:type_name -> JettyNat.TunDirectListener
+	59, // 27: JettyNat.RepairTunDirectResponse.Status:type_name -> JettyNat.TunDirectStatusResponse
+	47, // 28: JettyNat.LocalTopology.NodesEntry.value:type_name -> JettyNat.TopologyLinks
+	6,  // 29: JettyNat.CoreEngine.GetPeerBlacklist:input_type -> JettyNat.NullRequest
+	50, // 30: JettyNat.CoreEngine.SetPeerBlock:input_type -> JettyNat.SetPeerBlockRequest
+	52, // 31: JettyNat.CoreEngine.GetPeerTraffic:input_type -> JettyNat.PeerTrafficRequest
+	44, // 32: JettyNat.CoreEngine.Connect:input_type -> JettyNat.ConnectRequest
+	6,  // 33: JettyNat.CoreEngine.GetDiscoveryPreferences:input_type -> JettyNat.NullRequest
+	45, // 34: JettyNat.CoreEngine.SetDiscoveryPreferences:input_type -> JettyNat.DiscoveryPreferences
+	6,  // 35: JettyNat.CoreEngine.GetLocalTopology:input_type -> JettyNat.NullRequest
+	6,  // 36: JettyNat.CoreEngine.GetMyForwardServers:input_type -> JettyNat.NullRequest
+	33, // 37: JettyNat.CoreEngine.OpenForward:input_type -> JettyNat.OpenForwardRequest
+	34, // 38: JettyNat.CoreEngine.TrustPeer:input_type -> JettyNat.TrustPeerRequest
+	36, // 39: JettyNat.CoreEngine.GetPeerPermissions:input_type -> JettyNat.GetPeerPermissionsRequest
+	42, // 40: JettyNat.CoreEngine.SetPeerPermission:input_type -> JettyNat.SetPeerPermissionRequest
+	6,  // 41: JettyNat.CoreEngine.GetRouteSettings:input_type -> JettyNat.NullRequest
+	39, // 42: JettyNat.CoreEngine.SetRouteSettings:input_type -> JettyNat.RouteSettings
+	6,  // 43: JettyNat.CoreEngine.GetRouteStatus:input_type -> JettyNat.NullRequest
+	6,  // 44: JettyNat.CoreEngine.GetTunDirectStatus:input_type -> JettyNat.NullRequest
+	60, // 45: JettyNat.CoreEngine.RepairTunDirect:input_type -> JettyNat.RepairTunDirectRequest
+	6,  // 46: JettyNat.CoreEngine.GetViewInfo:input_type -> JettyNat.NullRequest
+	7,  // 47: JettyNat.CoreEngine.GetAllConnections:input_type -> JettyNat.GetAllConnectionsRequest
+	11, // 48: JettyNat.CoreEngine.GetOnForwardServers:input_type -> JettyNat.GetOnForwardServersRequest
+	13, // 49: JettyNat.CoreEngine.GetCoreConfig:input_type -> JettyNat.GetCoreConfigRequest
+	16, // 50: JettyNat.CoreEngine.GetInfoByName:input_type -> JettyNat.GetInfoByNameRequest
+	16, // 51: JettyNat.CoreEngine.GetInfoConnections:input_type -> JettyNat.GetInfoByNameRequest
+	16, // 52: JettyNat.CoreEngine.GetInfoForwards:input_type -> JettyNat.GetInfoByNameRequest
+	16, // 53: JettyNat.CoreEngine.GetInfoOnForwards:input_type -> JettyNat.GetInfoByNameRequest
+	21, // 54: JettyNat.CoreEngine.SetNewForward:input_type -> JettyNat.SetNewForwardRequest
+	22, // 55: JettyNat.CoreEngine.StopOnForwardServer:input_type -> JettyNat.StopOnForwardServerRequest
+	15, // 56: JettyNat.CoreEngine.UpdateConfig:input_type -> JettyNat.UpdateConfigRequest
+	23, // 57: JettyNat.CoreEngine.DeleteForward:input_type -> JettyNat.DeleteForwardServerRequest
+	24, // 58: JettyNat.CoreEngine.DirectConnect:input_type -> JettyNat.DirectConnectRequest
+	25, // 59: JettyNat.CoreEngine.JettyConnect:input_type -> JettyNat.JettyConnectRequest
+	16, // 60: JettyNat.CoreEngine.DisconnectInfoByName:input_type -> JettyNat.GetInfoByNameRequest
+	16, // 61: JettyNat.CoreEngine.RemoveInfoByName:input_type -> JettyNat.GetInfoByNameRequest
+	16, // 62: JettyNat.CoreEngine.ReconnectInfoByName:input_type -> JettyNat.GetInfoByNameRequest
+	7,  // 63: JettyNat.CoreEngine.RestartEngine:input_type -> JettyNat.GetAllConnectionsRequest
+	7,  // 64: JettyNat.CoreEngine.CloseCore:input_type -> JettyNat.GetAllConnectionsRequest
+	16, // 65: JettyNat.CoreEngine.StartTunMode:input_type -> JettyNat.GetInfoByNameRequest
+	32, // 66: JettyNat.CoreEngine.ToPubKeyConnect:input_type -> JettyNat.ToPubKeyConnectRequest
+	26, // 67: JettyNat.CoreEngine.SubscribeConnect:input_type -> JettyNat.SubscribeConnectRequest
+	26, // 68: JettyNat.CoreEngine.SubscribeForward:input_type -> JettyNat.SubscribeConnectRequest
+	26, // 69: JettyNat.CoreEngine.SubscribeCurrentSpeed:input_type -> JettyNat.SubscribeConnectRequest
+	26, // 70: JettyNat.CoreEngine.SubscribeCoreMsg:input_type -> JettyNat.SubscribeConnectRequest
+	49, // 71: JettyNat.CoreEngine.BindConnectEvent:input_type -> JettyNat.Decision
+	6,  // 72: JettyNat.CoreEngine.GetVersion:input_type -> JettyNat.NullRequest
+	6,  // 73: JettyNat.CoreEngine.GetForwardBlockedAddresses:input_type -> JettyNat.NullRequest
+	54, // 74: JettyNat.CoreEngine.SetForwardBlockedAddresses:input_type -> JettyNat.ForwardBlockedAddresses
+	51, // 75: JettyNat.CoreEngine.GetPeerBlacklist:output_type -> JettyNat.PeerBlacklist
+	4,  // 76: JettyNat.CoreEngine.SetPeerBlock:output_type -> JettyNat.BaseResponse
+	53, // 77: JettyNat.CoreEngine.GetPeerTraffic:output_type -> JettyNat.PeerTraffic
+	4,  // 78: JettyNat.CoreEngine.Connect:output_type -> JettyNat.BaseResponse
+	45, // 79: JettyNat.CoreEngine.GetDiscoveryPreferences:output_type -> JettyNat.DiscoveryPreferences
+	4,  // 80: JettyNat.CoreEngine.SetDiscoveryPreferences:output_type -> JettyNat.BaseResponse
+	46, // 81: JettyNat.CoreEngine.GetLocalTopology:output_type -> JettyNat.LocalTopology
+	19, // 82: JettyNat.CoreEngine.GetMyForwardServers:output_type -> JettyNat.GetInfoForwardsResponse
+	4,  // 83: JettyNat.CoreEngine.OpenForward:output_type -> JettyNat.BaseResponse
+	4,  // 84: JettyNat.CoreEngine.TrustPeer:output_type -> JettyNat.BaseResponse
+	38, // 85: JettyNat.CoreEngine.GetPeerPermissions:output_type -> JettyNat.GetPeerPermissionsResponse
+	4,  // 86: JettyNat.CoreEngine.SetPeerPermission:output_type -> JettyNat.BaseResponse
+	39, // 87: JettyNat.CoreEngine.GetRouteSettings:output_type -> JettyNat.RouteSettings
+	4,  // 88: JettyNat.CoreEngine.SetRouteSettings:output_type -> JettyNat.BaseResponse
+	41, // 89: JettyNat.CoreEngine.GetRouteStatus:output_type -> JettyNat.RouteStatusResponse
+	59, // 90: JettyNat.CoreEngine.GetTunDirectStatus:output_type -> JettyNat.TunDirectStatusResponse
+	61, // 91: JettyNat.CoreEngine.RepairTunDirect:output_type -> JettyNat.RepairTunDirectResponse
+	30, // 92: JettyNat.CoreEngine.GetViewInfo:output_type -> JettyNat.GetViewInfoResponse
+	10, // 93: JettyNat.CoreEngine.GetAllConnections:output_type -> JettyNat.GetAllConnectionsResponse
+	12, // 94: JettyNat.CoreEngine.GetOnForwardServers:output_type -> JettyNat.GetOnForwardServersResponse
+	14, // 95: JettyNat.CoreEngine.GetCoreConfig:output_type -> JettyNat.GetCoreConfigResponse
+	17, // 96: JettyNat.CoreEngine.GetInfoByName:output_type -> JettyNat.GetInfoByNameResponse
+	18, // 97: JettyNat.CoreEngine.GetInfoConnections:output_type -> JettyNat.GetInfoConnectionsResponse
+	19, // 98: JettyNat.CoreEngine.GetInfoForwards:output_type -> JettyNat.GetInfoForwardsResponse
+	20, // 99: JettyNat.CoreEngine.GetInfoOnForwards:output_type -> JettyNat.GetInfoOnForwardsResponse
+	4,  // 100: JettyNat.CoreEngine.SetNewForward:output_type -> JettyNat.BaseResponse
+	4,  // 101: JettyNat.CoreEngine.StopOnForwardServer:output_type -> JettyNat.BaseResponse
+	4,  // 102: JettyNat.CoreEngine.UpdateConfig:output_type -> JettyNat.BaseResponse
+	4,  // 103: JettyNat.CoreEngine.DeleteForward:output_type -> JettyNat.BaseResponse
+	4,  // 104: JettyNat.CoreEngine.DirectConnect:output_type -> JettyNat.BaseResponse
+	4,  // 105: JettyNat.CoreEngine.JettyConnect:output_type -> JettyNat.BaseResponse
+	4,  // 106: JettyNat.CoreEngine.DisconnectInfoByName:output_type -> JettyNat.BaseResponse
+	4,  // 107: JettyNat.CoreEngine.RemoveInfoByName:output_type -> JettyNat.BaseResponse
+	4,  // 108: JettyNat.CoreEngine.ReconnectInfoByName:output_type -> JettyNat.BaseResponse
+	4,  // 109: JettyNat.CoreEngine.RestartEngine:output_type -> JettyNat.BaseResponse
+	4,  // 110: JettyNat.CoreEngine.CloseCore:output_type -> JettyNat.BaseResponse
+	4,  // 111: JettyNat.CoreEngine.StartTunMode:output_type -> JettyNat.BaseResponse
+	4,  // 112: JettyNat.CoreEngine.ToPubKeyConnect:output_type -> JettyNat.BaseResponse
+	27, // 113: JettyNat.CoreEngine.SubscribeConnect:output_type -> JettyNat.InfoConnected
+	28, // 114: JettyNat.CoreEngine.SubscribeForward:output_type -> JettyNat.NewForwardMsg
+	29, // 115: JettyNat.CoreEngine.SubscribeCurrentSpeed:output_type -> JettyNat.CurrentSpeedMsg
+	5,  // 116: JettyNat.CoreEngine.SubscribeCoreMsg:output_type -> JettyNat.CoreMsg
+	48, // 117: JettyNat.CoreEngine.BindConnectEvent:output_type -> JettyNat.ConnEvent
+	31, // 118: JettyNat.CoreEngine.GetVersion:output_type -> JettyNat.GetVersionResponse
+	54, // 119: JettyNat.CoreEngine.GetForwardBlockedAddresses:output_type -> JettyNat.ForwardBlockedAddresses
+	4,  // 120: JettyNat.CoreEngine.SetForwardBlockedAddresses:output_type -> JettyNat.BaseResponse
+	75, // [75:121] is the sub-list for method output_type
+	29, // [29:75] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_core_grpc_core_api_proto_init() }
@@ -3962,7 +4721,7 @@ func file_core_grpc_core_api_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_grpc_core_api_proto_rawDesc), len(file_core_grpc_core_api_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   60,
+			NumMessages:   67,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

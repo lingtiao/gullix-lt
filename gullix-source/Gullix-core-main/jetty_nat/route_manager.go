@@ -56,6 +56,7 @@ type peerTunSnapshot struct {
 	LocalIP   string
 	RemoteIP  string
 	Interface string
+	CIDR      string
 }
 
 type peerRouteRecord struct {
@@ -216,6 +217,7 @@ func (info *Info) tunSnapshot() peerTunSnapshot {
 		LocalIP:   info.tun.localAddr,
 		RemoteIP:  info.tun.tunAddr,
 		Interface: (*info.tun.dev).Name(),
+		CIDR:      info.tun.CIDR,
 	}
 }
 

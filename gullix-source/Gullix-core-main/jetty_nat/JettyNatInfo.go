@@ -101,6 +101,7 @@ type QuicConnection struct {
 type Tun struct {
 	tunAddr   string // remote peer TUN IP (kept for existing DTO/UI semantics)
 	localAddr string // local TUN IP assigned to this node for the peer
+	CIDR      string // overlapped subnet CIDR allocated for this TUN pair
 	dev       *tun.Device
 	stream    *quic.Stream
 	ctx       context.Context
@@ -712,6 +713,7 @@ func (info *Info) StartTunMode() error {
 	info.SetTun(Tun{
 		tunAddr:   hostIP,
 		localAddr: clientIP,
+		CIDR:      ipResp.CIDR,
 		dev:       &dev,
 		stream:    stream,
 		ctx:       ctx2,

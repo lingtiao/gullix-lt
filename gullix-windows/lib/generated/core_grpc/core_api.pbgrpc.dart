@@ -139,6 +139,21 @@ class CoreEngineClient extends $grpc.Client {
     return $createUnaryCall(_$getRouteStatus, request, options: options);
   }
 
+  /// Windows TUN 直连：查询/修复本产品或防火墙规则并诊断冲突（本地状态，不代表远端已验证）。
+  $grpc.ResponseFuture<$0.TunDirectStatusResponse> getTunDirectStatus(
+    $0.NullRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$getTunDirectStatus, request, options: options);
+  }
+
+  $grpc.ResponseFuture<$0.RepairTunDirectResponse> repairTunDirect(
+    $0.RepairTunDirectRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$repairTunDirect, request, options: options);
+  }
+
   /// 状态查询类
   $grpc.ResponseFuture<$0.GetViewInfoResponse> getViewInfo(
     $0.NullRequest request, {
@@ -434,6 +449,16 @@ class CoreEngineClient extends $grpc.Client {
           '/JettyNat.CoreEngine/GetRouteStatus',
           ($0.NullRequest value) => value.writeToBuffer(),
           $0.RouteStatusResponse.fromBuffer);
+  static final _$getTunDirectStatus =
+      $grpc.ClientMethod<$0.NullRequest, $0.TunDirectStatusResponse>(
+          '/JettyNat.CoreEngine/GetTunDirectStatus',
+          ($0.NullRequest value) => value.writeToBuffer(),
+          $0.TunDirectStatusResponse.fromBuffer);
+  static final _$repairTunDirect =
+      $grpc.ClientMethod<$0.RepairTunDirectRequest, $0.RepairTunDirectResponse>(
+          '/JettyNat.CoreEngine/RepairTunDirect',
+          ($0.RepairTunDirectRequest value) => value.writeToBuffer(),
+          $0.RepairTunDirectResponse.fromBuffer);
   static final _$getViewInfo =
       $grpc.ClientMethod<$0.NullRequest, $0.GetViewInfoResponse>(
           '/JettyNat.CoreEngine/GetViewInfo',
@@ -699,6 +724,22 @@ abstract class CoreEngineServiceBase extends $grpc.Service {
         false,
         ($core.List<$core.int> value) => $0.NullRequest.fromBuffer(value),
         ($0.RouteStatusResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.NullRequest, $0.TunDirectStatusResponse>(
+        'GetTunDirectStatus',
+        getTunDirectStatus_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) => $0.NullRequest.fromBuffer(value),
+        ($0.TunDirectStatusResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.RepairTunDirectRequest,
+            $0.RepairTunDirectResponse>(
+        'RepairTunDirect',
+        repairTunDirect_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.RepairTunDirectRequest.fromBuffer(value),
+        ($0.RepairTunDirectResponse value) => value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.NullRequest, $0.GetViewInfoResponse>(
         'GetViewInfo',
         getViewInfo_Pre,
@@ -1064,6 +1105,23 @@ abstract class CoreEngineServiceBase extends $grpc.Service {
 
   $async.Future<$0.RouteStatusResponse> getRouteStatus(
       $grpc.ServiceCall call, $0.NullRequest request);
+
+  $async.Future<$0.TunDirectStatusResponse> getTunDirectStatus_Pre(
+      $grpc.ServiceCall $call, $async.Future<$0.NullRequest> $request) async {
+    return getTunDirectStatus($call, await $request);
+  }
+
+  $async.Future<$0.TunDirectStatusResponse> getTunDirectStatus(
+      $grpc.ServiceCall call, $0.NullRequest request);
+
+  $async.Future<$0.RepairTunDirectResponse> repairTunDirect_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.RepairTunDirectRequest> $request) async {
+    return repairTunDirect($call, await $request);
+  }
+
+  $async.Future<$0.RepairTunDirectResponse> repairTunDirect(
+      $grpc.ServiceCall call, $0.RepairTunDirectRequest request);
 
   $async.Future<$0.GetViewInfoResponse> getViewInfo_Pre(
       $grpc.ServiceCall $call, $async.Future<$0.NullRequest> $request) async {

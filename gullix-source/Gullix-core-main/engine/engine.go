@@ -8,6 +8,7 @@ import (
 
 	JettyNat "core/jetty_nat"
 	"core/logger"
+	"core/tun"
 )
 
 var CoreManager *JettyNat.NatInfoManager
@@ -57,8 +58,11 @@ func startPublisher() {
 }
 
 // ShutdownEngine stops the event publisher and releases the manager reference
-// so an embedded runtime can be started again in the same process.
+// so an embedded runtime can be started again in the same process. Product
+// firewall rules are cleaned up synchronously first because TUN close
+// goroutines are not tracked by the runtime wait group.
 func ShutdownEngine() {
+	tun.ShutdownTunDirectCleanup()
 	publisherMu.Lock()
 	stop := publisherStop
 	done := publisherDone

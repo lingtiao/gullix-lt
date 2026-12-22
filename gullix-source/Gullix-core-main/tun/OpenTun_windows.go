@@ -92,12 +92,19 @@ func OpenTun(ctx context.Context, name string, virtualIP string, cidr string) (D
 		name: realName,
 	}
 
+	// 6.5 Windows 防火墙：放行 Gullix TUN 对端到本机入站直连
+	// 失败不阻断 TUN 创建，由状态诊断上报。
+	if err := EnsureTunDirectRulesFor("iface:" + realName); err != nil {
+		logger.Sugar.Warnf("TUN 直连防火墙规则应用失败 [%s]: %v", realName, err)
+	}
+
 	// 7. 优雅关闭
 	go func() {
 		<-ctx.Done()
 		_ = dev.Close()
 		logger.Sugar.Infof("正在关闭并销毁 TUN 设备 [%s]...", realName)
 		removeRoute(cidr, realName)
+		ReleaseTunDirectRulesFor("iface:" + realName)
 		tunDev.Close()
 	}()
 

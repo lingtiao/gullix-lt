@@ -108,6 +108,108 @@ class CoreRouteStatus {
   final String tunInterface, tunLocalIP;
 }
 
+class TunDirectRuleStatus {
+  const TunDirectRuleStatus({
+    this.name = '',
+    this.displayName = '',
+    this.protocol = '',
+    this.localPort = '',
+    this.remoteAddress = '',
+    this.state = '',
+    this.detail = '',
+    this.exists = false,
+    this.enabled = false,
+    this.matches = false,
+  });
+  final String name, displayName, protocol, localPort, remoteAddress;
+  final String state, detail;
+  final bool exists, enabled, matches;
+}
+
+class TunDirectPeer {
+  const TunDirectPeer({
+    this.peerName = '',
+    this.interfaceName = '',
+    this.localIP = '',
+    this.remoteIP = '',
+    this.cidr = '',
+    this.active = false,
+  });
+  final String peerName, interfaceName, localIP, remoteIP, cidr;
+  final bool active;
+}
+
+class TunDirectBlockConflict {
+  const TunDirectBlockConflict({
+    this.name = '',
+    this.displayName = '',
+    this.program = '',
+    this.protocol = '',
+    this.localPort = '',
+    this.remoteAddress = '',
+    this.profile = '',
+    this.enabled = false,
+    this.detail = '',
+  });
+  final String name, displayName, program, protocol, localPort;
+  final String remoteAddress, profile, detail;
+  final bool enabled;
+}
+
+class TunDirectListener {
+  const TunDirectListener({
+    this.protocol = '',
+    this.address = '',
+    this.port = 0,
+    this.processName = '',
+    this.processID = 0,
+    this.loopbackOnly = false,
+  });
+  final String protocol, address, processName;
+  final int port, processID;
+  final bool loopbackOnly;
+}
+
+class TunDirectStatus {
+  const TunDirectStatus({
+    this.platform = '',
+    this.supported = false,
+    this.tunEnabled = false,
+    this.peers = const [],
+    this.rules = const [],
+    this.ruleState = '',
+    this.ruleDetail = '',
+    this.blockConflicts = const [],
+    this.loopbackListeners = const [],
+    this.exposedListeners = const [],
+    this.state = '',
+    this.summary = '',
+    this.checkedAt = '',
+    this.remoteVerified = false,
+    this.notice = '',
+    this.coreUnsupported = false,
+  });
+  final String platform, ruleState, ruleDetail, state, summary, checkedAt, notice;
+  final bool supported, tunEnabled, remoteVerified, coreUnsupported;
+  final List<TunDirectPeer> peers;
+  final List<TunDirectRuleStatus> rules;
+  final List<TunDirectBlockConflict> blockConflicts;
+  final List<TunDirectListener> loopbackListeners, exposedListeners;
+}
+
+class TunDirectRepairResult {
+  const TunDirectRepairResult({
+    required this.success,
+    required this.message,
+    this.status,
+    this.disabledBlockRules = const [],
+  });
+  final bool success;
+  final String message;
+  final TunDirectStatus? status;
+  final List<String> disabledBlockRules;
+}
+
 class ActiveService {
   const ActiveService(
     this.name,
@@ -450,6 +552,11 @@ abstract class CoreGateway {
   Future<List<PeerAdvertisedRoute>> peerRoutes(String key);
   Future<CoreRouteStatus> routeStatus();
   Future<void> setAutoRoute(bool enabled);
+  Future<TunDirectStatus> tunDirectStatus();
+  Future<TunDirectRepairResult> repairTunDirect({
+    List<String> disableBlockRuleNames = const [],
+    bool confirmDisableBlockConflicts = false,
+  });
   Future<void> respondToConnection(
     String id, {
     required bool allow,

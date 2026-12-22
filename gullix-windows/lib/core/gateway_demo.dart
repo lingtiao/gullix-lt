@@ -306,6 +306,38 @@ class DemoGateway implements CoreGateway {
     _autoRoute = enabled;
   }
 
+  static const _tunDirectStatus = TunDirectStatus(
+    platform: 'demo',
+    supported: false,
+    tunEnabled: false,
+    peers: [],
+    rules: [],
+    ruleState: 'unsupported',
+    ruleDetail: '',
+    blockConflicts: [],
+    loopbackListeners: [],
+    exposedListeners: [],
+    state: 'unsupported',
+    summary: '演示模式不提供 TUN 直连诊断',
+    checkedAt: '',
+    remoteVerified: false,
+    notice: '演示模式不展示本机防火墙与监听状态，不代表真实 TUN 直连结果',
+  );
+
+  @override
+  Future<TunDirectStatus> tunDirectStatus() async => _tunDirectStatus;
+
+  @override
+  Future<TunDirectRepairResult> repairTunDirect({
+    List<String> disableBlockRuleNames = const [],
+    bool confirmDisableBlockConflicts = false,
+  }) async => const TunDirectRepairResult(
+    success: false,
+    message: '演示模式不提供 TUN 直连规则修复',
+    status: null,
+    disabledBlockRules: [],
+  );
+
   @override
   Future<void> respondToConnection(
     String id, {

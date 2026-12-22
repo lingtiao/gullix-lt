@@ -4608,6 +4608,942 @@ class ForwardBlockedAddresses extends $pb.GeneratedMessage {
   $pb.PbList<$core.String> get addresses => $_getList(0);
 }
 
+/// TunDirectStatus reports the local Windows TUN direct-access state: product
+/// owned firewall rules, loopback-only listeners, and enabled inbound Block
+/// rules that override Allow rules. It is local rule state only and never
+/// claims that a remote peer was tested.
+class TunDirectRuleStatus extends $pb.GeneratedMessage {
+  factory TunDirectRuleStatus({
+    $core.String? name,
+    $core.String? displayName,
+    $core.String? protocol,
+    $core.String? localPort,
+    $core.String? remoteAddress,
+    $core.String? state,
+    $core.String? detail,
+    $core.bool? exists,
+    $core.bool? enabled,
+    $core.bool? matches,
+  }) {
+    final result = TunDirectRuleStatus._();
+    if (name != null) result.name = name;
+    if (displayName != null) result.displayName = displayName;
+    if (protocol != null) result.protocol = protocol;
+    if (localPort != null) result.localPort = localPort;
+    if (remoteAddress != null) result.remoteAddress = remoteAddress;
+    if (state != null) result.state = state;
+    if (detail != null) result.detail = detail;
+    if (exists != null) result.exists = exists;
+    if (enabled != null) result.enabled = enabled;
+    if (matches != null) result.matches = matches;
+    return result;
+  }
+
+  TunDirectRuleStatus._();
+
+  factory TunDirectRuleStatus.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      TunDirectRuleStatus()..mergeFromBuffer(data, registry);
+  factory TunDirectRuleStatus.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      TunDirectRuleStatus()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'TunDirectRuleStatus',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'JettyNat'),
+      createEmptyInstance: TunDirectRuleStatus.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'Name', protoName: 'Name')
+    ..aOS(2, _omitFieldNames ? '' : 'DisplayName', protoName: 'DisplayName')
+    ..aOS(3, _omitFieldNames ? '' : 'Protocol', protoName: 'Protocol')
+    ..aOS(4, _omitFieldNames ? '' : 'LocalPort', protoName: 'LocalPort')
+    ..aOS(5, _omitFieldNames ? '' : 'RemoteAddress', protoName: 'RemoteAddress')
+    ..aOS(6, _omitFieldNames ? '' : 'State', protoName: 'State')
+    ..aOS(7, _omitFieldNames ? '' : 'Detail', protoName: 'Detail')
+    ..aOB(8, _omitFieldNames ? '' : 'Exists', protoName: 'Exists')
+    ..aOB(9, _omitFieldNames ? '' : 'Enabled', protoName: 'Enabled')
+    ..aOB(10, _omitFieldNames ? '' : 'Matches', protoName: 'Matches')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  TunDirectRuleStatus clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  TunDirectRuleStatus copyWith(void Function(TunDirectRuleStatus) updates) =>
+      super.copyWith((message) => updates(message as TunDirectRuleStatus))
+          as TunDirectRuleStatus;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core
+      .Deprecated('Use TunDirectRuleStatus() / TunDirectRuleStatus.new instead')
+  static TunDirectRuleStatus create() => TunDirectRuleStatus._();
+  static $pb.GeneratedMessage $_createMessage() => TunDirectRuleStatus._();
+  @$core.override
+  TunDirectRuleStatus createEmptyInstance() => TunDirectRuleStatus._();
+  @$core.pragma('dart2js:noInline')
+  static TunDirectRuleStatus getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<TunDirectRuleStatus>(
+          TunDirectRuleStatus.$_createMessage);
+  static TunDirectRuleStatus? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get name => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set name($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasName() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearName() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get displayName => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set displayName($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasDisplayName() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearDisplayName() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get protocol => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set protocol($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasProtocol() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearProtocol() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get localPort => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set localPort($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasLocalPort() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearLocalPort() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get remoteAddress => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set remoteAddress($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasRemoteAddress() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearRemoteAddress() => $_clearField(5);
+
+  /// ok | missing | mismatch | disabled | error
+  @$pb.TagNumber(6)
+  $core.String get state => $_getSZ(5);
+  @$pb.TagNumber(6)
+  set state($core.String value) => $_setString(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasState() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearState() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $core.String get detail => $_getSZ(6);
+  @$pb.TagNumber(7)
+  set detail($core.String value) => $_setString(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasDetail() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearDetail() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $core.bool get exists => $_getBF(7);
+  @$pb.TagNumber(8)
+  set exists($core.bool value) => $_setBool(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasExists() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearExists() => $_clearField(8);
+
+  @$pb.TagNumber(9)
+  $core.bool get enabled => $_getBF(8);
+  @$pb.TagNumber(9)
+  set enabled($core.bool value) => $_setBool(8, value);
+  @$pb.TagNumber(9)
+  $core.bool hasEnabled() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearEnabled() => $_clearField(9);
+
+  @$pb.TagNumber(10)
+  $core.bool get matches => $_getBF(9);
+  @$pb.TagNumber(10)
+  set matches($core.bool value) => $_setBool(9, value);
+  @$pb.TagNumber(10)
+  $core.bool hasMatches() => $_has(9);
+  @$pb.TagNumber(10)
+  void clearMatches() => $_clearField(10);
+}
+
+class TunDirectPeer extends $pb.GeneratedMessage {
+  factory TunDirectPeer({
+    $core.String? peerName,
+    $core.String? interface,
+    $core.String? localIP,
+    $core.String? remoteIP,
+    $core.String? cIDR,
+    $core.bool? active,
+  }) {
+    final result = TunDirectPeer._();
+    if (peerName != null) result.peerName = peerName;
+    if (interface != null) result.interface = interface;
+    if (localIP != null) result.localIP = localIP;
+    if (remoteIP != null) result.remoteIP = remoteIP;
+    if (cIDR != null) result.cIDR = cIDR;
+    if (active != null) result.active = active;
+    return result;
+  }
+
+  TunDirectPeer._();
+
+  factory TunDirectPeer.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      TunDirectPeer()..mergeFromBuffer(data, registry);
+  factory TunDirectPeer.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      TunDirectPeer()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'TunDirectPeer',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'JettyNat'),
+      createEmptyInstance: TunDirectPeer.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'PeerName', protoName: 'PeerName')
+    ..aOS(2, _omitFieldNames ? '' : 'Interface', protoName: 'Interface')
+    ..aOS(3, _omitFieldNames ? '' : 'LocalIP', protoName: 'LocalIP')
+    ..aOS(4, _omitFieldNames ? '' : 'RemoteIP', protoName: 'RemoteIP')
+    ..aOS(5, _omitFieldNames ? '' : 'CIDR', protoName: 'CIDR')
+    ..aOB(6, _omitFieldNames ? '' : 'Active', protoName: 'Active')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  TunDirectPeer clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  TunDirectPeer copyWith(void Function(TunDirectPeer) updates) =>
+      super.copyWith((message) => updates(message as TunDirectPeer))
+          as TunDirectPeer;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use TunDirectPeer() / TunDirectPeer.new instead')
+  static TunDirectPeer create() => TunDirectPeer._();
+  static $pb.GeneratedMessage $_createMessage() => TunDirectPeer._();
+  @$core.override
+  TunDirectPeer createEmptyInstance() => TunDirectPeer._();
+  @$core.pragma('dart2js:noInline')
+  static TunDirectPeer getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<TunDirectPeer>(
+          TunDirectPeer.$_createMessage);
+  static TunDirectPeer? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get peerName => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set peerName($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPeerName() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPeerName() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get interface => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set interface($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasInterface() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearInterface() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get localIP => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set localIP($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasLocalIP() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearLocalIP() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get remoteIP => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set remoteIP($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasRemoteIP() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearRemoteIP() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get cIDR => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set cIDR($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasCIDR() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearCIDR() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.bool get active => $_getBF(5);
+  @$pb.TagNumber(6)
+  set active($core.bool value) => $_setBool(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasActive() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearActive() => $_clearField(6);
+}
+
+class TunDirectBlockConflict extends $pb.GeneratedMessage {
+  factory TunDirectBlockConflict({
+    $core.String? name,
+    $core.String? displayName,
+    $core.String? program,
+    $core.String? protocol,
+    $core.String? localPort,
+    $core.String? remoteAddress,
+    $core.String? profile,
+    $core.bool? enabled,
+    $core.String? detail,
+  }) {
+    final result = TunDirectBlockConflict._();
+    if (name != null) result.name = name;
+    if (displayName != null) result.displayName = displayName;
+    if (program != null) result.program = program;
+    if (protocol != null) result.protocol = protocol;
+    if (localPort != null) result.localPort = localPort;
+    if (remoteAddress != null) result.remoteAddress = remoteAddress;
+    if (profile != null) result.profile = profile;
+    if (enabled != null) result.enabled = enabled;
+    if (detail != null) result.detail = detail;
+    return result;
+  }
+
+  TunDirectBlockConflict._();
+
+  factory TunDirectBlockConflict.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      TunDirectBlockConflict()..mergeFromBuffer(data, registry);
+  factory TunDirectBlockConflict.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      TunDirectBlockConflict()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'TunDirectBlockConflict',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'JettyNat'),
+      createEmptyInstance: TunDirectBlockConflict.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'Name', protoName: 'Name')
+    ..aOS(2, _omitFieldNames ? '' : 'DisplayName', protoName: 'DisplayName')
+    ..aOS(3, _omitFieldNames ? '' : 'Program', protoName: 'Program')
+    ..aOS(4, _omitFieldNames ? '' : 'Protocol', protoName: 'Protocol')
+    ..aOS(5, _omitFieldNames ? '' : 'LocalPort', protoName: 'LocalPort')
+    ..aOS(6, _omitFieldNames ? '' : 'RemoteAddress', protoName: 'RemoteAddress')
+    ..aOS(7, _omitFieldNames ? '' : 'Profile', protoName: 'Profile')
+    ..aOB(8, _omitFieldNames ? '' : 'Enabled', protoName: 'Enabled')
+    ..aOS(9, _omitFieldNames ? '' : 'Detail', protoName: 'Detail')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  TunDirectBlockConflict clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  TunDirectBlockConflict copyWith(
+          void Function(TunDirectBlockConflict) updates) =>
+      super.copyWith((message) => updates(message as TunDirectBlockConflict))
+          as TunDirectBlockConflict;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use TunDirectBlockConflict() / TunDirectBlockConflict.new instead')
+  static TunDirectBlockConflict create() => TunDirectBlockConflict._();
+  static $pb.GeneratedMessage $_createMessage() => TunDirectBlockConflict._();
+  @$core.override
+  TunDirectBlockConflict createEmptyInstance() => TunDirectBlockConflict._();
+  @$core.pragma('dart2js:noInline')
+  static TunDirectBlockConflict getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<TunDirectBlockConflict>(
+          TunDirectBlockConflict.$_createMessage);
+  static TunDirectBlockConflict? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get name => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set name($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasName() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearName() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get displayName => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set displayName($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasDisplayName() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearDisplayName() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get program => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set program($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasProgram() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearProgram() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get protocol => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set protocol($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasProtocol() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearProtocol() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get localPort => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set localPort($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasLocalPort() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearLocalPort() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.String get remoteAddress => $_getSZ(5);
+  @$pb.TagNumber(6)
+  set remoteAddress($core.String value) => $_setString(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasRemoteAddress() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearRemoteAddress() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $core.String get profile => $_getSZ(6);
+  @$pb.TagNumber(7)
+  set profile($core.String value) => $_setString(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasProfile() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearProfile() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $core.bool get enabled => $_getBF(7);
+  @$pb.TagNumber(8)
+  set enabled($core.bool value) => $_setBool(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasEnabled() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearEnabled() => $_clearField(8);
+
+  @$pb.TagNumber(9)
+  $core.String get detail => $_getSZ(8);
+  @$pb.TagNumber(9)
+  set detail($core.String value) => $_setString(8, value);
+  @$pb.TagNumber(9)
+  $core.bool hasDetail() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearDetail() => $_clearField(9);
+}
+
+class TunDirectListener extends $pb.GeneratedMessage {
+  factory TunDirectListener({
+    $core.String? protocol,
+    $core.String? address,
+    $core.int? port,
+    $core.String? processName,
+    $core.int? processID,
+    $core.bool? loopbackOnly,
+  }) {
+    final result = TunDirectListener._();
+    if (protocol != null) result.protocol = protocol;
+    if (address != null) result.address = address;
+    if (port != null) result.port = port;
+    if (processName != null) result.processName = processName;
+    if (processID != null) result.processID = processID;
+    if (loopbackOnly != null) result.loopbackOnly = loopbackOnly;
+    return result;
+  }
+
+  TunDirectListener._();
+
+  factory TunDirectListener.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      TunDirectListener()..mergeFromBuffer(data, registry);
+  factory TunDirectListener.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      TunDirectListener()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'TunDirectListener',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'JettyNat'),
+      createEmptyInstance: TunDirectListener.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'Protocol', protoName: 'Protocol')
+    ..aOS(2, _omitFieldNames ? '' : 'Address', protoName: 'Address')
+    ..aI(3, _omitFieldNames ? '' : 'Port',
+        protoName: 'Port', fieldType: $pb.PbFieldType.OU3)
+    ..aOS(4, _omitFieldNames ? '' : 'ProcessName', protoName: 'ProcessName')
+    ..aI(5, _omitFieldNames ? '' : 'ProcessID',
+        protoName: 'ProcessID', fieldType: $pb.PbFieldType.OU3)
+    ..aOB(6, _omitFieldNames ? '' : 'LoopbackOnly', protoName: 'LoopbackOnly')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  TunDirectListener clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  TunDirectListener copyWith(void Function(TunDirectListener) updates) =>
+      super.copyWith((message) => updates(message as TunDirectListener))
+          as TunDirectListener;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use TunDirectListener() / TunDirectListener.new instead')
+  static TunDirectListener create() => TunDirectListener._();
+  static $pb.GeneratedMessage $_createMessage() => TunDirectListener._();
+  @$core.override
+  TunDirectListener createEmptyInstance() => TunDirectListener._();
+  @$core.pragma('dart2js:noInline')
+  static TunDirectListener getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<TunDirectListener>(
+          TunDirectListener.$_createMessage);
+  static TunDirectListener? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get protocol => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set protocol($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasProtocol() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearProtocol() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get address => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set address($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasAddress() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearAddress() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.int get port => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set port($core.int value) => $_setUnsignedInt32(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasPort() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearPort() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get processName => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set processName($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasProcessName() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearProcessName() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.int get processID => $_getIZ(4);
+  @$pb.TagNumber(5)
+  set processID($core.int value) => $_setUnsignedInt32(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasProcessID() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearProcessID() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.bool get loopbackOnly => $_getBF(5);
+  @$pb.TagNumber(6)
+  set loopbackOnly($core.bool value) => $_setBool(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasLoopbackOnly() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearLoopbackOnly() => $_clearField(6);
+}
+
+class TunDirectStatusResponse extends $pb.GeneratedMessage {
+  factory TunDirectStatusResponse({
+    $core.String? platform,
+    $core.bool? supported,
+    $core.bool? tunEnabled,
+    $core.Iterable<TunDirectPeer>? peers,
+    $core.Iterable<TunDirectRuleStatus>? rules,
+    $core.String? ruleState,
+    $core.String? ruleDetail,
+    $core.Iterable<TunDirectBlockConflict>? blockConflicts,
+    $core.Iterable<TunDirectListener>? loopbackListeners,
+    $core.Iterable<TunDirectListener>? exposedListeners,
+    $core.String? state,
+    $core.String? summary,
+    $core.String? checkedAt,
+    $core.bool? remoteVerified,
+    $core.String? notice,
+  }) {
+    final result = TunDirectStatusResponse._();
+    if (platform != null) result.platform = platform;
+    if (supported != null) result.supported = supported;
+    if (tunEnabled != null) result.tunEnabled = tunEnabled;
+    if (peers != null) result.peers.addAll(peers);
+    if (rules != null) result.rules.addAll(rules);
+    if (ruleState != null) result.ruleState = ruleState;
+    if (ruleDetail != null) result.ruleDetail = ruleDetail;
+    if (blockConflicts != null) result.blockConflicts.addAll(blockConflicts);
+    if (loopbackListeners != null)
+      result.loopbackListeners.addAll(loopbackListeners);
+    if (exposedListeners != null)
+      result.exposedListeners.addAll(exposedListeners);
+    if (state != null) result.state = state;
+    if (summary != null) result.summary = summary;
+    if (checkedAt != null) result.checkedAt = checkedAt;
+    if (remoteVerified != null) result.remoteVerified = remoteVerified;
+    if (notice != null) result.notice = notice;
+    return result;
+  }
+
+  TunDirectStatusResponse._();
+
+  factory TunDirectStatusResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      TunDirectStatusResponse()..mergeFromBuffer(data, registry);
+  factory TunDirectStatusResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      TunDirectStatusResponse()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'TunDirectStatusResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'JettyNat'),
+      createEmptyInstance: TunDirectStatusResponse.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'Platform', protoName: 'Platform')
+    ..aOB(2, _omitFieldNames ? '' : 'Supported', protoName: 'Supported')
+    ..aOB(3, _omitFieldNames ? '' : 'TunEnabled', protoName: 'TunEnabled')
+    ..pPM<TunDirectPeer>(4, _omitFieldNames ? '' : 'Peers',
+        protoName: 'Peers', subBuilder: TunDirectPeer.$_createMessage)
+    ..pPM<TunDirectRuleStatus>(5, _omitFieldNames ? '' : 'Rules',
+        protoName: 'Rules', subBuilder: TunDirectRuleStatus.$_createMessage)
+    ..aOS(6, _omitFieldNames ? '' : 'RuleState', protoName: 'RuleState')
+    ..aOS(7, _omitFieldNames ? '' : 'RuleDetail', protoName: 'RuleDetail')
+    ..pPM<TunDirectBlockConflict>(8, _omitFieldNames ? '' : 'BlockConflicts',
+        protoName: 'BlockConflicts',
+        subBuilder: TunDirectBlockConflict.$_createMessage)
+    ..pPM<TunDirectListener>(9, _omitFieldNames ? '' : 'LoopbackListeners',
+        protoName: 'LoopbackListeners',
+        subBuilder: TunDirectListener.$_createMessage)
+    ..pPM<TunDirectListener>(10, _omitFieldNames ? '' : 'ExposedListeners',
+        protoName: 'ExposedListeners',
+        subBuilder: TunDirectListener.$_createMessage)
+    ..aOS(11, _omitFieldNames ? '' : 'State', protoName: 'State')
+    ..aOS(12, _omitFieldNames ? '' : 'Summary', protoName: 'Summary')
+    ..aOS(13, _omitFieldNames ? '' : 'CheckedAt', protoName: 'CheckedAt')
+    ..aOB(14, _omitFieldNames ? '' : 'RemoteVerified',
+        protoName: 'RemoteVerified')
+    ..aOS(15, _omitFieldNames ? '' : 'Notice', protoName: 'Notice')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  TunDirectStatusResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  TunDirectStatusResponse copyWith(
+          void Function(TunDirectStatusResponse) updates) =>
+      super.copyWith((message) => updates(message as TunDirectStatusResponse))
+          as TunDirectStatusResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use TunDirectStatusResponse() / TunDirectStatusResponse.new instead')
+  static TunDirectStatusResponse create() => TunDirectStatusResponse._();
+  static $pb.GeneratedMessage $_createMessage() => TunDirectStatusResponse._();
+  @$core.override
+  TunDirectStatusResponse createEmptyInstance() => TunDirectStatusResponse._();
+  @$core.pragma('dart2js:noInline')
+  static TunDirectStatusResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<TunDirectStatusResponse>(
+          TunDirectStatusResponse.$_createMessage);
+  static TunDirectStatusResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get platform => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set platform($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPlatform() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPlatform() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.bool get supported => $_getBF(1);
+  @$pb.TagNumber(2)
+  set supported($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasSupported() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSupported() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.bool get tunEnabled => $_getBF(2);
+  @$pb.TagNumber(3)
+  set tunEnabled($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasTunEnabled() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearTunEnabled() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $pb.PbList<TunDirectPeer> get peers => $_getList(3);
+
+  @$pb.TagNumber(5)
+  $pb.PbList<TunDirectRuleStatus> get rules => $_getList(4);
+
+  /// active | degraded | inactive | stale | error | unsupported
+  @$pb.TagNumber(6)
+  $core.String get ruleState => $_getSZ(5);
+  @$pb.TagNumber(6)
+  set ruleState($core.String value) => $_setString(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasRuleState() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearRuleState() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $core.String get ruleDetail => $_getSZ(6);
+  @$pb.TagNumber(7)
+  set ruleDetail($core.String value) => $_setString(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasRuleDetail() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearRuleDetail() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $pb.PbList<TunDirectBlockConflict> get blockConflicts => $_getList(7);
+
+  @$pb.TagNumber(9)
+  $pb.PbList<TunDirectListener> get loopbackListeners => $_getList(8);
+
+  @$pb.TagNumber(10)
+  $pb.PbList<TunDirectListener> get exposedListeners => $_getList(9);
+
+  /// ok | warning | error | inactive | unsupported
+  @$pb.TagNumber(11)
+  $core.String get state => $_getSZ(10);
+  @$pb.TagNumber(11)
+  set state($core.String value) => $_setString(10, value);
+  @$pb.TagNumber(11)
+  $core.bool hasState() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearState() => $_clearField(11);
+
+  @$pb.TagNumber(12)
+  $core.String get summary => $_getSZ(11);
+  @$pb.TagNumber(12)
+  set summary($core.String value) => $_setString(11, value);
+  @$pb.TagNumber(12)
+  $core.bool hasSummary() => $_has(11);
+  @$pb.TagNumber(12)
+  void clearSummary() => $_clearField(12);
+
+  @$pb.TagNumber(13)
+  $core.String get checkedAt => $_getSZ(12);
+  @$pb.TagNumber(13)
+  set checkedAt($core.String value) => $_setString(12, value);
+  @$pb.TagNumber(13)
+  $core.bool hasCheckedAt() => $_has(12);
+  @$pb.TagNumber(13)
+  void clearCheckedAt() => $_clearField(13);
+
+  @$pb.TagNumber(14)
+  $core.bool get remoteVerified => $_getBF(13);
+  @$pb.TagNumber(14)
+  set remoteVerified($core.bool value) => $_setBool(13, value);
+  @$pb.TagNumber(14)
+  $core.bool hasRemoteVerified() => $_has(13);
+  @$pb.TagNumber(14)
+  void clearRemoteVerified() => $_clearField(14);
+
+  @$pb.TagNumber(15)
+  $core.String get notice => $_getSZ(14);
+  @$pb.TagNumber(15)
+  set notice($core.String value) => $_setString(14, value);
+  @$pb.TagNumber(15)
+  $core.bool hasNotice() => $_has(14);
+  @$pb.TagNumber(15)
+  void clearNotice() => $_clearField(15);
+}
+
+class RepairTunDirectRequest extends $pb.GeneratedMessage {
+  factory RepairTunDirectRequest({
+    $core.bool? confirmDisableBlockConflicts,
+    $core.Iterable<$core.String>? disableBlockRuleNames,
+  }) {
+    final result = RepairTunDirectRequest._();
+    if (confirmDisableBlockConflicts != null)
+      result.confirmDisableBlockConflicts = confirmDisableBlockConflicts;
+    if (disableBlockRuleNames != null)
+      result.disableBlockRuleNames.addAll(disableBlockRuleNames);
+    return result;
+  }
+
+  RepairTunDirectRequest._();
+
+  factory RepairTunDirectRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RepairTunDirectRequest()..mergeFromBuffer(data, registry);
+  factory RepairTunDirectRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RepairTunDirectRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'RepairTunDirectRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'JettyNat'),
+      createEmptyInstance: RepairTunDirectRequest.$_createMessage)
+    ..aOB(1, _omitFieldNames ? '' : 'ConfirmDisableBlockConflicts',
+        protoName: 'ConfirmDisableBlockConflicts')
+    ..pPS(2, _omitFieldNames ? '' : 'DisableBlockRuleNames',
+        protoName: 'DisableBlockRuleNames')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RepairTunDirectRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RepairTunDirectRequest copyWith(
+          void Function(RepairTunDirectRequest) updates) =>
+      super.copyWith((message) => updates(message as RepairTunDirectRequest))
+          as RepairTunDirectRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use RepairTunDirectRequest() / RepairTunDirectRequest.new instead')
+  static RepairTunDirectRequest create() => RepairTunDirectRequest._();
+  static $pb.GeneratedMessage $_createMessage() => RepairTunDirectRequest._();
+  @$core.override
+  RepairTunDirectRequest createEmptyInstance() => RepairTunDirectRequest._();
+  @$core.pragma('dart2js:noInline')
+  static RepairTunDirectRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<RepairTunDirectRequest>(
+          RepairTunDirectRequest.$_createMessage);
+  static RepairTunDirectRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.bool get confirmDisableBlockConflicts => $_getBF(0);
+  @$pb.TagNumber(1)
+  set confirmDisableBlockConflicts($core.bool value) => $_setBool(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasConfirmDisableBlockConflicts() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearConfirmDisableBlockConflicts() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $pb.PbList<$core.String> get disableBlockRuleNames => $_getList(1);
+}
+
+class RepairTunDirectResponse extends $pb.GeneratedMessage {
+  factory RepairTunDirectResponse({
+    $core.bool? success,
+    $core.String? message,
+    TunDirectStatusResponse? status,
+    $core.Iterable<$core.String>? disabledBlockRules,
+  }) {
+    final result = RepairTunDirectResponse._();
+    if (success != null) result.success = success;
+    if (message != null) result.message = message;
+    if (status != null) result.status = status;
+    if (disabledBlockRules != null)
+      result.disabledBlockRules.addAll(disabledBlockRules);
+    return result;
+  }
+
+  RepairTunDirectResponse._();
+
+  factory RepairTunDirectResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RepairTunDirectResponse()..mergeFromBuffer(data, registry);
+  factory RepairTunDirectResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RepairTunDirectResponse()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'RepairTunDirectResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'JettyNat'),
+      createEmptyInstance: RepairTunDirectResponse.$_createMessage)
+    ..aOB(1, _omitFieldNames ? '' : 'Success', protoName: 'Success')
+    ..aOS(2, _omitFieldNames ? '' : 'Message', protoName: 'Message')
+    ..aOM<TunDirectStatusResponse>(3, _omitFieldNames ? '' : 'Status',
+        protoName: 'Status',
+        subBuilder: TunDirectStatusResponse.$_createMessage)
+    ..pPS(4, _omitFieldNames ? '' : 'DisabledBlockRules',
+        protoName: 'DisabledBlockRules')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RepairTunDirectResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RepairTunDirectResponse copyWith(
+          void Function(RepairTunDirectResponse) updates) =>
+      super.copyWith((message) => updates(message as RepairTunDirectResponse))
+          as RepairTunDirectResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use RepairTunDirectResponse() / RepairTunDirectResponse.new instead')
+  static RepairTunDirectResponse create() => RepairTunDirectResponse._();
+  static $pb.GeneratedMessage $_createMessage() => RepairTunDirectResponse._();
+  @$core.override
+  RepairTunDirectResponse createEmptyInstance() => RepairTunDirectResponse._();
+  @$core.pragma('dart2js:noInline')
+  static RepairTunDirectResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<RepairTunDirectResponse>(
+          RepairTunDirectResponse.$_createMessage);
+  static RepairTunDirectResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.bool get success => $_getBF(0);
+  @$pb.TagNumber(1)
+  set success($core.bool value) => $_setBool(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasSuccess() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSuccess() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get message => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set message($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasMessage() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearMessage() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  TunDirectStatusResponse get status => $_getN(2);
+  @$pb.TagNumber(3)
+  set status(TunDirectStatusResponse value) => $_setField(3, value);
+  @$pb.TagNumber(3)
+  $core.bool hasStatus() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearStatus() => $_clearField(3);
+  @$pb.TagNumber(3)
+  TunDirectStatusResponse ensureStatus() => $_ensure(2);
+
+  @$pb.TagNumber(4)
+  $pb.PbList<$core.String> get disabledBlockRules => $_getList(3);
+}
+
 const $core.bool _omitFieldNames =
     $core.bool.fromEnvironment('protobuf.omit_field_names');
 const $core.bool _omitMessageNames =

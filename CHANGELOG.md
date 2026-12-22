@@ -4,6 +4,7 @@
 
 ## 26.3
 
+- Windows 图形客户端开启 TUN 后，核心自动维护仅允许 Gullix 虚拟网段（`10.240.0.0/16`）入站的防火墙规则（`Gullix-TUN-Direct-TCP/UDP/ICMPv4`），随最后一个 TUN 对端关闭或核心停止清理；设置页新增「TUN 直连服务」诊断，标出仅回环监听的服务与优先于放行规则的入站阻止规则，禁用冲突阻止规则必须由用户逐条勾选并确认。详见 [Windows TUN 直连服务](docs/WINDOWS_TUN_DIRECT.md)。
 - 新增 32 位 x86 的 Windows 终端版安装程序和 Linux 节点包。Linux 提供 `.tar.gz`、`.deb`、`.rpm` 和 `.pkg.tar.zst`，GitHub Release 附件统一使用 `SHA256SUMS`。
 - Android 通过前台服务在应用退到后台时维持网络核心和已有连接。
 - 图形客户端显示核心启动失败的原因。收到连接请求时，「接受并信任」为主要操作，也可选择「接受一次」。
