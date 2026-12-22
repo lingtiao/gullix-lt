@@ -47,7 +47,6 @@ ensure_fw4_include() {
 	uci -q get firewall.gullix_gateway >/dev/null 2>&1 || uci set firewall.gullix_gateway=include
 	uci set firewall.gullix_gateway.type='script'
 	uci set firewall.gullix_gateway.path='/usr/share/gullix/gullix-gateway-fw4.sh'
-	uci set firewall.gullix_gateway.reload='1'
 	uci commit firewall
 }
 
