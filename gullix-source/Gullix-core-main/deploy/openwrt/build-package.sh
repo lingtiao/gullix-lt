@@ -100,11 +100,11 @@ fi
 mkdir -p "$stage"
 trap 'rm -rf "$stage"' EXIT INT TERM
 
-for f in install.sh client-route.sh build-package.sh gullix-gateway-sync.sh gateway-common.sh; do
+for f in install.sh client-route.sh build-package.sh build-ipk.sh build-apk.sh gullix-gateway-sync.sh gateway-common.sh gullix-gateway-fw4.sh; do
 	[ -f "$SCRIPT_DIR/$f" ] || die "缺少部署文件: $SCRIPT_DIR/$f"
 	cp "$SCRIPT_DIR/$f" "$stage/$f"
 done
-chmod 755 "$stage/install.sh" "$stage/client-route.sh" "$stage/build-package.sh" "$stage/gullix-gateway-sync.sh"
+chmod 755 "$stage/install.sh" "$stage/client-route.sh" "$stage/build-package.sh" "$stage/build-ipk.sh" "$stage/build-apk.sh" "$stage/gullix-gateway-sync.sh" "$stage/gullix-gateway-fw4.sh"
 chmod 644 "$stage/gateway-common.sh"
 for f in gullix-core.init gullix-web.init gullix-gateway.nft gullix.config.default README.md; do
 	[ -f "$SCRIPT_DIR/$f" ] || die "缺少部署文件: $SCRIPT_DIR/$f"
@@ -113,7 +113,7 @@ done
 chmod 755 "$stage/gullix-core.init" "$stage/gullix-web.init"
 chmod 644 "$stage/gullix-gateway.nft" "$stage/gullix.config.default" "$stage/README.md"
 cp -R "$SCRIPT_DIR/luci" "$stage/luci"
-cp "$SCRIPT_DIR/Makefile" "$SCRIPT_DIR/build-ipk.sh" "$stage/"
+cp "$SCRIPT_DIR/Makefile" "$stage/"
 cp "$core_src" "$stage/gullix-core"
 cp "$init_src" "$stage/gullix-init"
 chmod 755 "$stage/gullix-core" "$stage/gullix-init"
@@ -130,6 +130,7 @@ fi
 if command -v sh >/dev/null 2>&1; then
 	sh -n "$stage/install.sh" || die "install.sh 语法检查失败"
 	sh -n "$stage/client-route.sh" || die "client-route.sh 语法检查失败"
+	sh -n "$stage/gullix-gateway-fw4.sh" || die "gullix-gateway-fw4.sh 语法检查失败"
 fi
 
 archive="$OUT_DIR/$pkg_name.tar.gz"

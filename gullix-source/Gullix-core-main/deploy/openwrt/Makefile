@@ -52,6 +52,7 @@ define Package/gullix-gateway/install
 	$(INSTALL_BIN) ./gullix-gateway-sync.sh $(1)/usr/sbin/gullix-gateway-sync
 	$(INSTALL_CONF) ./gateway-common.sh $(1)/usr/lib/gullix/gateway-common.sh
 	$(INSTALL_CONF) ./gullix-gateway.nft $(1)/usr/lib/gullix/gullix-gateway.nft
+	$(INSTALL_BIN) ./gullix-gateway-fw4.sh $(1)/usr/share/gullix/gullix-gateway-fw4.sh
 	$(INSTALL_CONF) ./gullix.config.default $(1)/etc/config/gullix
 	$(INSTALL_BIN) ./client-route.sh $(1)/usr/share/gullix/client-route.sh
 	$(INSTALL_CONF) ./README.md $(1)/usr/share/gullix/README.md

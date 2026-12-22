@@ -16,7 +16,7 @@ cp "$BIN_DIR/gullix-core-linux" "$TMP/bin/gullix-core"
 cp "$BIN_DIR/gullix-init-linux" "$TMP/bin/gullix-init"
 cp "$BIN_DIR/gullix-web-linux" "$TMP/bin/gullix-web"
 cp "$BIN_DIR/gullix-tui-linux" "$TMP/bin/gullix-tui"
-sh -n "$SCRIPT_DIR/install.sh"; sh -n "$SCRIPT_DIR/gullix-gateway-sync.sh"; sh -n "$SCRIPT_DIR/build-ipk.sh"; sh -n "$SCRIPT_DIR/client-route.sh"
+sh -n "$SCRIPT_DIR/install.sh"; sh -n "$SCRIPT_DIR/gullix-gateway-sync.sh"; sh -n "$SCRIPT_DIR/build-ipk.sh"; sh -n "$SCRIPT_DIR/build-apk.sh"; sh -n "$SCRIPT_DIR/gullix-gateway-fw4.sh"; sh -n "$SCRIPT_DIR/client-route.sh"
 if command -v busybox >/dev/null 2>&1; then
 	for f in install.sh gullix-gateway-sync.sh build-ipk.sh build-package.sh client-route.sh gateway-common.sh; do busybox sh -n "$SCRIPT_DIR/$f"; done
 fi
@@ -25,6 +25,7 @@ ok "shell syntax"
 sh "$SCRIPT_DIR/install.sh" --root "$TMP/root" --platform openwrt --arch amd64 --bundle "$TMP/bin" \
 	--gateway --lan-cidr 192.168.2.0/24 --lan-cidr 192.168.10.0/24 --name P6Test >/dev/null
 [ -f "$TMP/root/etc/config/gullix" ] || fail "UCI config missing"
+[ -x "$TMP/root/usr/share/gullix/gullix-gateway-fw4.sh" ] || fail "fw4 include script missing"
 [ "$(grep -c "list shared_lan" "$TMP/root/etc/config/gullix")" -eq 2 ] || fail "UCI list count"
 grep -q '"192.168.2.0/24", "192.168.10.0/24"' "$TMP/root/etc/gullix/data/config/gateway-settings.json" || fail "gateway settings multiple LAN"
 grep -q 'ip daddr { 192.168.2.0/24, 192.168.10.0/24 }' "$TMP/root/etc/nftables.d/gullix-gateway.nft" || fail "nft multi LAN set"

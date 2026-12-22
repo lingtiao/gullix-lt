@@ -427,6 +427,25 @@ validate_elf() {
 }
 
 # ---- Firewall helpers ----
+ensure_fw4_include() {
+	[ "$ROOT" = "/" ] && [ "$PLATFORM" = "openwrt" ] || return 0
+	command -v uci >/dev/null 2>&1 || return 0
+	[ -f /etc/config/firewall ] || return 0
+	uci -q get firewall.gullix_gateway >/dev/null 2>&1 || uci set firewall.gullix_gateway=include
+	uci set firewall.gullix_gateway.type='script'
+	uci set firewall.gullix_gateway.path='/usr/share/gullix/gullix-gateway-fw4.sh'
+	uci set firewall.gullix_gateway.reload='1'
+	uci commit firewall
+}
+
+remove_fw4_include() {
+	[ "$ROOT" = "/" ] && [ "$PLATFORM" = "openwrt" ] || return 1
+	command -v uci >/dev/null 2>&1 || return 1
+	uci -q get firewall.gullix_gateway >/dev/null 2>&1 || return 1
+	uci -q delete firewall.gullix_gateway
+	uci commit firewall
+}
+
 reload_fw4() {
 	if command -v fw4 >/dev/null 2>&1; then
 		fw4 reload >/dev/null 2>&1
@@ -511,7 +530,7 @@ install_gateway_files() {
 	if [ -f "$(tp /etc/config/firewall)" ]; then
 		cp "$(tp /etc/config/firewall)" "$backup_dir/firewall.config"
 	fi
-	info "已备份现有网关相关配置到 $backup_dir (未修改 /etc/config/firewall)"
+	info "已备份现有网关相关配置到 $backup_dir（将注册 firewall include 以接入 fw4 forward）"
 	tmp_nft="$nft_target.tmp.$$"
 	render_nft "$tmp_nft" "$wrap" "$MASQUERADE"
 	validate_nft "$tmp_nft" "$wrap"
@@ -533,6 +552,10 @@ install_gateway_files() {
 		if ! sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1; then
 			rollback_gateway_files "$backup_dir" "$nft_target" "$sysctl_target" "$had_nft" "$had_sys" "$orig_fwd"
 			die "开启 net.ipv4.ip_forward 失败，已回滚网关规则"
+		fi
+		if ! ensure_fw4_include; then
+			rollback_gateway_files "$backup_dir" "$nft_target" "$sysctl_target" "$had_nft" "$had_sys" "$orig_fwd"
+			die "配置 fw4 include 失败，已回滚网关规则"
 		fi
 		if ! reload_fw4; then
 			rollback_gateway_files "$backup_dir" "$nft_target" "$sysctl_target" "$had_nft" "$had_sys" "$orig_fwd"
@@ -566,6 +589,13 @@ rollback_gateway_files() {
 	if [ -n "$rb_orig_fwd" ]; then
 		sysctl -w "net.ipv4.ip_forward=$rb_orig_fwd" >/dev/null 2>&1 || true
 	fi
+	if [ "$ROOT" = "/" ] && [ "$PLATFORM" = "openwrt" ]; then
+		if [ -f "$rb_backup/firewall.config" ]; then
+			cp "$rb_backup/firewall.config" /etc/config/firewall 2>/dev/null || true
+		else
+			remove_fw4_include || true
+		fi
+	fi
 	reload_fw4 || true
 }
 
@@ -579,6 +609,9 @@ remove_gateway_files() {
 	fi
 	if [ -f "$sysctl_target" ]; then
 		rm -f "$sysctl_target"
+		removed=1
+	fi
+	if remove_fw4_include; then
 		removed=1
 	fi
 	if [ "$removed" = "1" ]; then
@@ -652,6 +685,7 @@ if [ "$UNINSTALL" = "1" ]; then
 	remove_file "$(tp /usr/lib/gullix/gateway-common.sh)"
 	remove_file "$(tp /usr/lib/gullix/gullix-gateway.nft)"
 	rmdir "$(tp /usr/lib/gullix)" 2>/dev/null || true
+	remove_file "$(tp /usr/share/gullix/gullix-gateway-fw4.sh)"
 	if [ "$PURGE_DATA" = "1" ]; then
 		case "$DATA_DIR" in
 			/?*) rm -rf "$(tp "$DATA_DIR")" ;;
@@ -771,6 +805,8 @@ install_file "$SCRIPT_DIR/gullix-gateway-sync.sh" "$(tp /usr/sbin/gullix-gateway
 mkdir -p "$(tp /usr/lib/gullix)"
 install_file "$SCRIPT_DIR/gateway-common.sh" "$(tp /usr/lib/gullix/gateway-common.sh)" 644
 install_file "$SCRIPT_DIR/gullix-gateway.nft" "$(tp /usr/lib/gullix/gullix-gateway.nft)" 644
+mkdir -p "$(tp /usr/share/gullix)"
+install_file "$SCRIPT_DIR/gullix-gateway-fw4.sh" "$(tp /usr/share/gullix/gullix-gateway-fw4.sh)" 755
 info "已安装网关同步助手 /usr/sbin/gullix-gateway-sync 与 nft 模板"
 
 # ---- identity: initialize only when missing; never overwrite ----

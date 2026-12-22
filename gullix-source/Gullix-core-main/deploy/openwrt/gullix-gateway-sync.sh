@@ -40,6 +40,25 @@ done
 [ "$ROOT" = "/" ] || ROOT=${ROOT%/}
 tp() { if [ "$ROOT" = "/" ]; then printf '%s' "$1"; else printf '%s%s' "$ROOT" "$1"; fi; }
 
+ensure_fw4_include() {
+	[ "$ROOT" = "/" ] && [ "$PLATFORM" = "openwrt" ] || return 0
+	command -v uci >/dev/null 2>&1 || return 0
+	[ -f /etc/config/firewall ] || return 0
+	uci -q get firewall.gullix_gateway >/dev/null 2>&1 || uci set firewall.gullix_gateway=include
+	uci set firewall.gullix_gateway.type='script'
+	uci set firewall.gullix_gateway.path='/usr/share/gullix/gullix-gateway-fw4.sh'
+	uci set firewall.gullix_gateway.reload='1'
+	uci commit firewall
+}
+
+remove_fw4_include() {
+	[ "$ROOT" = "/" ] && [ "$PLATFORM" = "openwrt" ] || return 1
+	command -v uci >/dev/null 2>&1 || return 1
+	uci -q get firewall.gullix_gateway >/dev/null 2>&1 || return 1
+	uci -q delete firewall.gullix_gateway
+	uci commit firewall
+}
+
 CONF=$(tp /etc/gullix/gateway.conf)
 UCI_FILE=$(tp /etc/config/gullix)
 SETTINGS_FILE=$(tp /etc/gullix/data/config/gateway-settings.json)
@@ -208,6 +227,7 @@ if [ "$GATEWAY_ENABLED" = "1" ]; then
 	mv -f "$tmp_sys" "$sysctl_target"
 	if [ "$ROOT" = "/" ] && [ "$PLATFORM" = "openwrt" ]; then
 		sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || { printf 'gullix-gateway-sync: sysctl ip_forward failed\n' >&2; exit 1; }
+		ensure_fw4_include || { printf 'gullix-gateway-sync: firewall include setup failed\n' >&2; exit 1; }
 		if command -v fw4 >/dev/null 2>&1; then
 			fw4 reload >/dev/null 2>&1 || { printf 'gullix-gateway-sync: fw4 reload failed\n' >&2; exit 1; }
 		elif [ -x /etc/init.d/firewall ]; then
@@ -217,6 +237,7 @@ if [ "$GATEWAY_ENABLED" = "1" ]; then
 else
 	rm -f "$nft_target" "$sysctl_target"
 	if [ "$ROOT" = "/" ] && [ "$PLATFORM" = "openwrt" ]; then
+		remove_fw4_include || true
 		if command -v fw4 >/dev/null 2>&1; then fw4 reload >/dev/null 2>&1 || true; elif [ -x /etc/init.d/firewall ]; then /etc/init.d/firewall reload >/dev/null 2>&1 || true; fi
 	fi
 fi

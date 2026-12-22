@@ -78,6 +78,7 @@ install -m 755 "$SCRIPT_DIR/gullix-web.init" "$ROOT/etc/init.d/gullix-web"
 install -m 755 "$SCRIPT_DIR/gullix-gateway-sync.sh" "$ROOT/usr/sbin/gullix-gateway-sync"
 install -m 644 "$SCRIPT_DIR/gateway-common.sh" "$ROOT/usr/lib/gullix/gateway-common.sh"
 install -m 644 "$SCRIPT_DIR/gullix-gateway.nft" "$ROOT/usr/lib/gullix/gullix-gateway.nft"
+install -m 755 "$SCRIPT_DIR/gullix-gateway-fw4.sh" "$ROOT/usr/share/gullix/gullix-gateway-fw4.sh"
 install -m 644 "$SCRIPT_DIR/gullix.config.default" "$ROOT/etc/config/gullix"
 install -m 755 "$SCRIPT_DIR/client-route.sh" "$ROOT/usr/share/gullix/client-route.sh"
 install -m 644 "$SCRIPT_DIR/README.md" "$ROOT/usr/share/gullix/README.md"
@@ -107,6 +108,7 @@ cat > "$TMP/control/postinst" <<'POST'
 # Preserve an existing identity/config; never create an identity automatically.
 chmod 755 /usr/sbin/gullix-gateway-sync 2>/dev/null || true
 chmod 644 /usr/lib/gullix/gateway-common.sh /usr/lib/gullix/gullix-gateway.nft 2>/dev/null || true
+chmod 755 /usr/share/gullix/gullix-gateway-fw4.sh 2>/dev/null || true
 # OpenWrt /var is tmpfs. Migrate the old default data directory once when
 # upgrading an installation whose UCI still points at /var/lib/gullix.
 migrate_legacy_data_dir() {
@@ -150,6 +152,10 @@ for svc in gullix-web gullix-core; do
   fi
 done
 rm -f /etc/nftables.d/gullix-gateway.nft /etc/sysctl.d/99-gullix-gateway.conf 2>/dev/null || true
+if command -v uci >/dev/null 2>&1 && uci -q get firewall.gullix_gateway >/dev/null 2>&1; then
+  uci -q delete firewall.gullix_gateway
+  uci commit firewall
+fi
 if command -v fw4 >/dev/null 2>&1; then fw4 reload >/dev/null 2>&1 || true; elif [ -x /etc/init.d/firewall ]; then /etc/init.d/firewall reload >/dev/null 2>&1 || true; fi
 exit 0
 PRERM

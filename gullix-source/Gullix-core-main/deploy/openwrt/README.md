@@ -49,7 +49,8 @@ P4 Phase 1 对 `tun/OpenTun_linux.go` 做了最小修复：传给 `OpenTun/OpenP
 | `client-route.sh` | Linux 客户端 A 的 Phase 1 静态路由辅助脚本（add/del/show） |
 | `build-package.sh` | 把已有静态二进制与本目录资料打包为 `Gullix-Gateway-<ver>-openwrt-<arch>.tar.gz` |
 | `gateway-common.sh` | UCI 解析/写入、LAN CIDR 校验（与核心规则一致的保留/TUN 重叠/上限检查）、JSON 辅助，由 install/sync 共用 |
-| `gullix-gateway-sync.sh` | 安装为 `/usr/sbin/gullix-gateway-sync`：UCI ↔ gateway.conf/gateway-settings.json/nft/sysctl 同步，校验 nft 并 reload fw4；支持 `--from-conf`、`--no-restart` |
+| `gullix-gateway-sync.sh` | 安装为 `/usr/sbin/gullix-gateway-sync`：UCI ↔ gateway.conf/gateway-settings.json/nft/sysctl 同步，校验 nft、注册 fw4 include、reload fw4；支持 `--from-conf`、`--no-restart` |
+| `gullix-gateway-fw4.sh` | 安装为 `/usr/share/gullix/gullix-gateway-fw4.sh`：fw4 `type=script` include，在 fw4 `forward` 链中插入共享 LAN 的精确 accept（真实 fw4 会继续执行后续 base chain，仅靠 priority -10 accept 不足以放行） |
 | `gullix.config.default` | `/etc/config/gullix` 的 UCI 默认配置（gateway/service 两节，作为 opkg conffile） |
 | `gullix-core.init` / `gullix-web.init` | procd 模板；核心启动前会调用 gateway-sync 同步 UCI 配置 |
 | `build-ipk.sh` | 用预编译静态二进制与本目录资料构建可验证的 OpenWrt `.ipk`（gzip 压缩 tar，含 debian-binary/control/data） |
@@ -199,7 +200,9 @@ gullix-init --dir /etc/gullix/data --account activate
 
 ### 5.1 规则内容
 
-`install.sh --gateway` 渲染 `gullix-gateway.nft` 到 `/etc/nftables.d/gullix-gateway.nft`。OpenWrt firewall4 的 ruleset 模板会在 `table inet fw4` 内执行 `include "/etc/nftables.d/*.nft"`，因此该文件作为链片段被自动加载，**无需修改 `/etc/config/firewall`**，也不会影响其他 UCI 防火墙区域/规则。
+`install.sh --gateway` 渲染 `gullix-gateway.nft` 到 `/etc/nftables.d/gullix-gateway.nft`，并在 `/etc/config/firewall` 中注册一个名为 `gullix_gateway` 的 `config include`（`type=script`，`path=/usr/share/gullix/gullix-gateway-fw4.sh`）。OpenWrt firewall4 的 ruleset 模板会在 `table inet fw4` 内执行 `include "/etc/nftables.d/*.nft"`，因此链片段自动加载；同时 fw4 会执行 include 脚本，在 fw4 自己的 `forward` 链顶部插入 `gx-* -> LAN` 精确 accept 规则。
+
+真实 OpenWrt 上，nftables 同 hook 的多个 base chain 会继续按优先级执行：`priority filter -10` 的 `accept` 不能绕过 fw4 的 `forward`（其默认 policy 为 drop/末尾 reject）。因此 `gullix-gateway.nft` 负责 MSS clamping、共享 LAN accept 与 `iifname "gx-*" drop`；`gullix-gateway-fw4.sh` 的 fw4 include 规则负责让 fw4 的 `forward` 链真正放行 `gx-* -> LAN`，返回流量由 fw4 的 conntrack established/related 规则放行。该机制只改名为 `gullix_gateway` 的 firewall include 段，不影响其他 UCI 防火墙区域/规则。
 
 渲染后的核心链（`gullix_gateway_forward`，IPv4）：
 
@@ -222,7 +225,7 @@ chain gullix_gateway_forward {
 - 规则只匹配配置的 `LAN_IF` 与共享 LAN 集合（`--lan-if` / 重复 `--lan-cidr` 或 `--lan-cidrs`；最多 8 个不重叠网段）；`--gateway` 必须显式给出至少一个网段，不会默认放行全部私网。
 - **最后的 `iifname "gx-*" drop`** 拒绝所有其他从 Gullix TUN 进入的转发流量，包括 WAN 出站和未配置的其他接口，防止把网关误变成出口节点/路由器。
 - **TCP MSS clamping**：TUN MTU 为 1400，规则对 `gx ↔ LAN` 的 TCP SYN/SYN-ACK 将 MSS 设为 1360（1400 - 20 IP - 20 TCP，等效于 `set rt mtu` 在 TUN MTU 1400 下的结果），避免大包因隧道 MTU 卡住。若你修改核心 TUN MTU，需要同步调整模板里的 1360。
-- 规则位于 `priority filter - 10`，在 fw4 默认 forward 规则之前接受/丢弃对应流量；不匹配 `gx-*` 的其他流量继续交给 fw4 原有规则处理，不会破坏现有防火墙。
+- `gullix-gateway.nft` 位于 `priority filter - 10`，负责 MSS clamping、共享 LAN 转发和最后的 `gx-*` drop；仅它的 accept 不会阻止后续 fw4 `forward` base chain，因此另由 `gullix-gateway-fw4.sh` 在 fw4 `forward` 链插入精确 accept。不匹配 `gx-*` 的其他流量继续交给 fw4 原有规则处理。
 - **默认不做 WAN 出站 NAT / 默认路由**：没有 `masquerade` 链（除非 `--masquerade`），没有修改默认路由，也不会给 LAN 主机发放 Gullix 虚拟 IP。
 
 ### 5.2 IPv4 forwarding 持久化
@@ -238,11 +241,11 @@ OpenWrt 安装时立即 `sysctl -w net.ipv4.ip_forward=1`；重启后由系统 s
 
 ### 5.3 备份 / 失败回滚 / 更新
 
-- 每次启用/更新网关规则前，创建 `/etc/gullix/backup-p4-<时间戳>/`（700），备份已存在的 `gullix-gateway.nft`、`99-gullix-gateway.conf` 以及只读副本 `firewall.config`（`/etc/config/firewall`；本包不修改它）。
+- 每次启用/更新网关规则前，创建 `/etc/gullix/backup-p4-<时间戳>/`（700），备份已存在的 `gullix-gateway.nft`、`99-gullix-gateway.conf` 以及副本 `firewall.config`（`/etc/config/firewall`）。安装会新增/更新仅名为 `gullix_gateway` 的 include 段；失败回滚会恢复 `firewall.config`（若存在）或删除该 include 段。
 - 新规则先渲染到临时文件并用 `nft -c -f` 做语法校验（fw4 片段会包在临时 `table inet fw4_probe` 中校验），失败则中止。
 - OpenWrt 写入后立即执行 `sysctl -w net.ipv4.ip_forward=1` 与 `fw4 reload`（或 `/etc/init.d/firewall reload`）。任一步失败会恢复旧文件/删除新文件并记录原 `ip_forward` 值回滚，再 reload fw4，然后以错误退出。
 - 更新安装：重新运行相同 `install.sh` 命令（或直接运行新包内脚本）；脚本读取 `/etc/gullix/gateway.conf` 保留已有路径和网关参数，停止 procd 服务、原子替换二进制、保留已有身份与 Web 口令文件、更新 nft/sysctl 并 reload、重新启动服务。
-- `--no-gateway` 更新会移除本包 nft/sysctl 文件并 reload fw4（不删除备份）。
+- `--no-gateway` 更新会移除本包 nft/sysctl 文件、删除 `gullix_gateway` firewall include 段并 reload fw4（不删除备份）。
 
 ## 6. 客户端 A 侧静态路由（Phase 1 手工）
 
@@ -347,6 +350,7 @@ cat /proc/sys/net/ipv4/ip_forward
 # fw4 规则包含与链内容
 fw4 check
 nft list chain inet fw4 gullix_gateway_forward
+nft list chain inet fw4 forward | grep "gullix-gateway"   # fw4 include 插入的精确 accept
 nft list chain inet fw4 gullix_gateway_srcnat   # 仅 --masquerade
 
 # 日志
@@ -395,7 +399,7 @@ sh install.sh --uninstall
 sh install.sh --uninstall --purge-data
 ```
 
-- 卸载不会修改 `/etc/config/firewall`（安装时也未修改）；仅删除本包的 `/etc/nftables.d/gullix-gateway.nft` 与 `/etc/sysctl.d/99-gullix-gateway.conf`，OpenWrt 上执行 `fw4 reload`。
+- 卸载会移除本包的 `/etc/nftables.d/gullix-gateway.nft`、`/etc/sysctl.d/99-gullix-gateway.conf`、`/usr/share/gullix/gullix-gateway-fw4.sh`，并删除仅由本包创建的 `gullix_gateway` firewall include 段，OpenWrt 上执行 `fw4 reload`；不删除用户其他防火墙配置。
 - 不会自动把 `net.ipv4.ip_forward` 运行值恢复为 0。
 - 备份目录 `/etc/gullix/backup-p4-*` 保留供审计/回滚，不自动删除。
 - 普通 Linux 上同样可用 `--uninstall` 移除本包文件/服务脚本；请自行清理其他服务管理器的引用与手工加载的 nft 表（如已加载，可执行 `nft delete table inet gullix_gateway`）。
