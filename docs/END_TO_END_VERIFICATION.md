@@ -464,3 +464,17 @@ node test.js
 - TUI 新增 `tui/routes_test.go`（路由行/详情/空状态/不支持回退；自动路由切换的 RPC 实际调用沿用既有 action 路径，未在模拟终端中单独端到端驱动）。
 - Web 新增 `web/routes_test.go`（单/多 LAN gateway.conf 更新、同步助手调用、缺失助手警告、清空同步）。
 - 本轮未修改 Flutter/Windows 安装包；共享核心与 TUI/Web 变更不改变 Windows 客户端既有协议/权限语义。
+
+## 12. OpenWrt 24.10.8 x86_64 真机固件（KVM VM）复验（2026-12-22）
+
+环境：BHF-b（Ubuntu 22.04，KVM）；OpenWrt 24.10.8 r29233 x86_64 generic-ext4-combined 官方镜像（sha256 `23872c64...`），QEMU 6.2/KVM；未触碰生产激活服务、Nginx、灯塔、state 或 BHF 本机网络。镜像内 `opkg update` 成功；已安装 `kmod-tun`、`ip-full`、`ca-bundle`、`luci`，`/dev/net/tun` 存在。
+
+| 验证项 | 结果 |
+| --- | --- |
+| 官方 opkg 安装 | 旧包为 ar 格式被 opkg 报 `Malformed package file`；改为 OpenWrt 官方 gzip tar 格式（`./debian-binary`、`./data.tar.gz`、`./control.tar.gz`）后 `opkg install` 成功，`RC=0` |
+| 安装内容 | `/opt/gullix/{gullix-core,gullix-init,gullix-web,gullix-tui}`、`/etc/init.d/gullix-{core,web}`、`/etc/config/gullix`、`/usr/sbin/gullix-gateway-sync`、LuCI JS/menu/ACL 文件均存在 |
+| procd | `gullix-init` 初始化身份；`/etc/init.d/gullix-core enable/start` 后 `ubus call service list` 显示 instance1 `running=true`；核心日志显示 gRPC `127.0.0.1:9000` 与 UDP 5502 就绪 |
+| fw4/nft | UCI 设置 `gateway.enabled=1`、`shared_lan=192.168.2.0/24`，`gullix-gateway-sync apply` 后 `/etc/nftables.d/gullix-gateway.nft` 生成，`nft list chain inet fw4 gullix_gateway_forward` 可见全部 MSS/accept/drop 规则；`net.ipv4.ip_forward=1` |
+| LuCI | root 登录后 `/cgi-bin/luci/admin/services/gullix` 返回 200，页面含 `Gullix Gateway`/`luci-app-gullix`；`/luci-static/resources/view/gullix/gateway.js` 返回 200；菜单 JSON 中 `admin/services/gullix` 可解析 |
+| 持久化 | 发现 OpenWrt `/var -> tmpfs`，默认 `/var/lib/gullix` 重启丢失；改为 `/etc/gullix/data` 后，重启 VM，`/etc/gullix/data/config/core.ini` 保留、procd 核心 `running=true`、UCI `shared_lan`、`gateway-settings.json`、fw4 链与 `ip_forward=1` 全部恢复 |
+| 未实测 | 真实 OpenWrt 硬件的 Wi-Fi/交换机、真实 Windows↔OpenWrt P2P/TUN 数据面、OpenWrt 25.x/apk 包管理器、真实 opkg 升级/卸载后清理；VM 为 512MB 内存、无生产数据/Key |

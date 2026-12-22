@@ -88,7 +88,7 @@ sh build-package.sh --bin-dir /opt/build/out --version 0.7.5 --arch amd64 --out-
 
 得到 `Gullix-Gateway-0.7.5-openwrt-amd64.tar.gz`。也可以把二进制按 `gullix-core`、`gullix-init` 等名字和本目录脚本放在同一目录，直接在该目录运行 `install.sh`（脚本默认从自身所在目录读取二进制）。
 
-构建 OpenWrt opkg `.ipk`（无需 OpenWrt SDK；需 ar/tar/gzip）：
+构建 OpenWrt opkg `.ipk`（无需 OpenWrt SDK；需 tar/gzip）：
 
 ```sh
 sh build-ipk.sh --bin-dir /opt/build/out --version 0.7.5 --arch amd64 --out-dir /opt/build/out

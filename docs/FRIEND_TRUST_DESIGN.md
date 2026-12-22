@@ -504,7 +504,7 @@ sh build-package.sh --bin-dir /opt/build/out --version <ver> --arch amd64  # 或
 sh install.sh --gateway --lan-if br-lan --lan-cidr 192.168.2.0/24 --name LAN-B-GW [--web] [--masquerade]
 ```
 
-- 安装脚本仅在 `/var/lib/gullix/config/core.ini` 不存在时运行 `gullix-init` 初始化身份；已有身份/口令永远不覆盖；更新安装重新运行同一脚本即可。
+- 安装脚本仅在数据目录 `config/core.ini` 不存在时运行 `gullix-init` 初始化身份；已有身份/口令永远不覆盖；更新安装重新运行同一脚本即可。
 - 安装脚本不会自动激活账号；激活由管理员设置 `GULLIX_PORTAL_URL` 后执行 `gullix-init --dir ... --account activate`（Key 从标准输入/交互提供，不写入脚本或历史）。
 - 通过 TUI/Web 建立信任连接并开启 TUN 后，实际 TUN 接口为 `gx-<12位十六进制>`。虚拟池 `/24` 中谁获得 `.1` 由核心按对端公钥顺序选出的发起方决定，网关 B 可能是 `.1` 也可能是 `.2`；必须用实际 B TUN 虚拟 IP。
 - 普通 Linux（非 OpenWrt）：安装脚本检测平台并明确提示，不安装 `/etc/init.d`、不自动启动服务或 reload 防火墙；procd 模板仅写入 `/etc/gullix/procd/` 供参考，生成独立 nft 表与 sysctl 文件由管理员手工加载/配置服务管理。
@@ -601,7 +601,7 @@ ip route add 192.168.2.0/24 via <B_TUN_IP> dev gx-<12位hex>
 
 | 编号 | 需求 | 当前状态（Phase 1 + Phase 2） |
 | --- | --- | --- |
-| GW-1 | OpenWrt 打包：Makefile + opkg 包，按架构产出 amd64/arm64/armv7/x86，依赖 `kmod-tun`、`iproute2`、`ca-bundle` | P6 实现：`build-ipk.sh` 生成标准 ar `.ipk`（control/data/conffiles/postinst/prerm），`Makefile` 提供 OpenWrt SDK 模板；无真实 opkg/SDK 构建环境，未实测真实安装 |
+| GW-1 | OpenWrt 打包：Makefile + opkg 包，按架构产出 amd64/arm64/armv7/x86，依赖 `kmod-tun`、`iproute2`、`ca-bundle` | P6 实现：`build-ipk.sh` 生成 OpenWrt gzip tar `.ipk`（debian-binary、control/data、conffiles/postinst/prerm），`Makefile` 提供 OpenWrt SDK 模板；真实 OpenWrt opkg 不接受 ar 格式，已改为 gzip tar 并在 OpenWrt 24.10.8 x86_64 VM 实测安装 |
 | GW-2 | procd 初始化脚本与 UCI 配置（数据目录、激活服务地址、TUN、局域网子网、是否允许转发） | P6 实现：`/etc/config/gullix`（gateway/service）+ `gullix-gateway-sync` 同步 + LuCI 配置页/菜单/ACL；真实 OpenWrt/LuCI 渲染与提交未实测 |
 | GW-3 | 核心网关模式：为每个已信任对端配置可路由的局域网网段，自动添加/清理路由（`ip route`）与接口热插拔 | Phase 2 已实现：网关共享网段配置 + 自动通告 + 客户端自动安装/清理路由（经对端 TUN）；OpenWrt 防火墙仍按 Phase 1 配置 |
 | GW-4 | 子网路由通告：把本机直连私有网段通过控制面告知已信任对端并经对端授权后生效，替代手工静态路由 | Phase 2 已实现：`AdvertiseRoutes`/`RequestRoutes` + 同账号默认允许、跨账号 `lan.route` 逐网段授权 + 清理/冲突检测 |
