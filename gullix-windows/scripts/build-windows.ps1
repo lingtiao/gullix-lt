@@ -42,8 +42,24 @@ if (-not $ReuseRelease) {
     # Analyze through Dart directly to avoid depending on the Flutter LSP transport.
     & $dart analyze --fatal-infos
     if ($LASTEXITCODE -ne 0) { throw 'Analysis failed' }
-    & $Flutter test --no-pub
-    if ($LASTEXITCODE -ne 0) { throw 'Flutter tests failed' }
+    $testLines = & $Flutter test --no-pub 2>&1 | ForEach-Object { [string]$_ }
+    $testExit = $LASTEXITCODE
+    if ($testExit -ne 0) {
+      # Surface failing tests as annotations so release failures are diagnosable.
+      $reported = 0
+      foreach ($line in $testLines) {
+        if ($line -match '\[E\]' -or $line -match 'Expected:|Actual:|Which:|TestFailure|Some tests failed') {
+          $text = ($line -replace '[\r\n]', ' ').Trim()
+          if ($text.Length -gt 0) {
+            Write-Output ('::error title=flutter-test::' + $text)
+            $reported++
+            if ($reported -ge 8) { break }
+          }
+        }
+      }
+      $testLines | Select-Object -Last 15 | ForEach-Object { Write-Output $_ }
+      throw 'Flutter tests failed'
+    }
     & $Flutter build windows --release --no-pub "--dart-define=GULLIX_VERSION=$version"
     if ($LASTEXITCODE -ne 0) { throw 'Native Windows build failed; check flutter doctor -v and Visual Studio C++ workload' }
   } finally { Pop-Location }
